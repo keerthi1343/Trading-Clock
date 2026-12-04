@@ -18,7 +18,7 @@ jobs:
         run: pip install pyinstaller pystray pillow tzdata
 
       - name: Build exe
-        run: pyinstaller --onefile --noconsole --name "Forex Clock By Keerthi" --icon icon.ico --collect-all tzdata --hidden-import pystray._win32 clock.py
+        run: pyinstaller --onefile --noconsole --name "Forex Clock By Keerthi" --icon icon.ico --collect-all tzdata --hidden-import pystray._win32 --hidden-import PIL._tkinter_finder clock.py
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress

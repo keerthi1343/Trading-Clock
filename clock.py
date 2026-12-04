@@ -36,9 +36,13 @@ try:
 except ImportError:
     ZoneInfo = None
 try:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
 except Exception:
-    Image = ImageDraw = None
+    Image = ImageDraw = ImageFont = None
+try:
+    from PIL import ImageTk
+except Exception:
+    ImageTk = None
 try:
     import pystray
 except Exception:
@@ -318,7 +322,376 @@ ZH = {
     "cp_title": "选择国家", "cp_search": "搜索：", "b_select": "选择",
 }
 
-LANGS = {"en": ("English", EN), "si": ("සිංහල", SI), "ta": ("தமிழ்", TA), "hi": ("हिन्दी", HI), "zh": ("中文 (简体)", ZH)}
+# --- strings for the clock-face feature (all existing languages)
+EN.update({"m_face": "Clock face", "m_dial": "Dial colour", "d_auto": "Auto (as in photo)", "c_black": "Black",
+           "c_cream": "Cream", "f_transparent": "Transparent", "m_bg": "Show background (digital box)"})
+SI.update({"m_face": "ඔරලෝසු මුහුණත", "m_dial": "මුහුණතේ වර්ණය", "d_auto": "ස්වයංක්‍රීය (ඡායාරූපය අනුව)", "c_black": "කළු",
+           "c_cream": "ක්‍රීම්", "f_transparent": "විනිවිද පෙනෙන"})
+TA.update({"m_face": "கடிகார முகம்", "m_dial": "டயல் நிறம்", "d_auto": "தானியங்கி (புகைப்படம் போல)", "c_black": "கருப்பு",
+           "c_cream": "கிரீம்", "f_transparent": "ஒளிபுகும்"})
+HI.update({"m_face": "घड़ी का चेहरा", "m_dial": "डायल का रंग", "d_auto": "ऑटो (फोटो जैसा)", "c_black": "काला",
+           "c_cream": "क्रीम", "f_transparent": "पारदर्शी"})
+ZH.update({"m_face": "表盘样式", "m_dial": "表盘颜色", "d_auto": "自动（同照片）", "c_black": "黑色", "c_cream": "奶油色",
+           "f_transparent": "透明"})
+
+# --- more languages: the most visible texts are translated (long help notes fall back to English)
+_KEYS = ["next_alarm", "no_alarm", "next_event", "no_event", "in_hm", "in_m", "sync_busy", "sync_ok", "sync_fail",
+         "stop_sound", "m_alarms", "m_sessions", "m_settings", "m_sync", "m_view", "v_analog", "v_digital", "v_both",
+         "m_bg", "m_size", "sz_s", "sz_m", "sz_l", "sz_xl", "m_top", "m_opacity", "m_color", "c_white", "c_blue",
+         "c_gold", "c_green", "c_pink", "m_24h", "m_sec", "m_about", "m_eula", "m_close", "tray_toggle",
+         "m_face", "m_dial", "d_auto", "c_black", "c_cream", "f_transparent",
+         "set_title", "s_lang", "s_country", "s_pick", "s_auto", "s_startup", "s_alarms_on", "s_notify_on",
+         "s_sess_sound", "s_countdown", "b_close",
+         "aw_title", "tab_g", "tab_interval", "col_time", "col_vol", "col_on", "b_add", "b_edit", "b_del", "b_toggle",
+         "b_play", "b_save", "b_cancel",
+         "sw_title", "col_name", "col_type", "col_market", "col_your", "col_status", "type_session", "type_kill",
+         "st_open", "st_closed", "vol_session", "vol_kill", "cb_notify", "cb_countdown"]
+
+
+def _pk(*v):
+    assert len(v) == len(_KEYS), (len(v), len(_KEYS), v[:2])
+    return dict(zip(_KEYS, v))
+
+
+FIL = _pk(
+    "Susunod na alarma: {t} ({when})", "Walang aktibong alarma", "Susunod: {name} {what} ({when})", "Susunod na session/killzone: wala",
+    "sa loob ng {h}o {m}m", "sa loob ng {m} min", "Nagsi-sync sa oras ng internet...", "Naka-sync sa oras ng internet (pagkakaiba {off:+.2f}s)",
+    "Walang oras mula sa internet (gamit ang orasan ng PC)", "Itigil ang tunog", "Mga setting ng alarma...", "Sessions at Killzones...",
+    "Mga Setting...", "I-sync ngayon sa oras ng internet", "Tingin (Analog / Digital)", "Analog lang", "Digital lang", "Analog + Digital",
+    "Ipakita ang background", "Laki (gumagana rin ang mouse wheel)", "Maliit", "Katamtaman", "Malaki", "Napakalaki", "Laging nasa ibabaw",
+    "Opacity", "Kulay", "Puti", "Asul", "Ginto", "Berde", "Rosas", "24-oras na format", "Ipakita ang segundo", "Tungkol dito",
+    "Kasunduan sa lisensya (EULA)", "Isara", "Ipakita / itago ang orasan",
+    "Mukha ng orasan", "Kulay ng dial", "Auto (ayon sa larawan)", "Itim", "Cream", "Transparent",
+    "Mga Setting", "Wika", "Bansa / time zone", "Pumili ng bansa...", "Gamitin ang time zone ng PC na ito", "Magsimula kasama ng Windows",
+    "I-enable ang lahat ng alarma", "I-enable ang mga notification ng session / killzone", "I-enable ang mga tunog ng session / killzone",
+    "Ipakita ang live countdown sa Sessions window", "Isara",
+    "Mga setting ng alarma", "Grupo {k}", "Paulit-ulit", "Oras", "Lakas", "Naka-on", "Idagdag", "I-edit", "Burahin", "On / Off",
+    "I-play ang tunog", "I-save", "Kanselahin",
+    "Forex Sessions at ICT Killzones", "Pangalan", "Uri", "Oras ng merkado", "Oras mo", "Katayuan", "Session", "Killzone",
+    "Bukas - magsasara sa {t}", "Sarado - magbubukas sa {t}", "Lakas ng tunog ng session:", "Lakas ng tunog ng killzone:",
+    "Ipakita ang mga notification", "Live countdown")
+
+FR = _pk(
+    "Prochaine alarme : {t} ({when})", "Aucune alarme active", "Prochain : {name} {what} ({when})", "Prochaine session/killzone : aucune",
+    "dans {h} h {m} min", "dans {m} min", "Synchronisation avec l'heure Internet...", "Synchronisé avec l'heure Internet (écart {off:+.2f}s)",
+    "Heure Internet indisponible (horloge du PC)", "Arrêter le son", "Paramètres des alarmes...", "Sessions et Killzones...",
+    "Paramètres...", "Synchroniser maintenant avec l'heure Internet", "Affichage (analogique / numérique)", "Analogique seulement",
+    "Numérique seulement", "Analogique + numérique", "Afficher l'arrière-plan", "Taille (la molette fonctionne aussi)", "Petite", "Moyenne",
+    "Grande", "Très grande", "Toujours au premier plan", "Opacité", "Couleur", "Blanc", "Bleu", "Or", "Vert", "Rose", "Format 24 heures",
+    "Afficher les secondes", "À propos", "Contrat de licence (CLUF)", "Fermer", "Afficher / masquer l'horloge",
+    "Cadran de l'horloge", "Couleur du cadran", "Auto (comme sur la photo)", "Noir", "Crème", "Transparent",
+    "Paramètres", "Langue", "Pays / fuseau horaire", "Choisir le pays...", "Utiliser le fuseau horaire de ce PC", "Démarrer avec Windows",
+    "Activer toutes les alarmes", "Activer les notifications session / killzone", "Activer les sons session / killzone",
+    "Afficher le compte à rebours dans la fenêtre Sessions", "Fermer",
+    "Paramètres des alarmes", "Groupe {k}", "Répétition", "Heure", "Volume", "Actif", "Ajouter", "Modifier", "Supprimer",
+    "Activer / Désactiver", "Écouter", "Enregistrer", "Annuler",
+    "Sessions Forex et Killzones ICT", "Nom", "Type", "Heure du marché", "Votre heure", "État", "Session", "Killzone",
+    "Ouvert - ferme dans {t}", "Fermé - ouvre dans {t}", "Volume du son des sessions :", "Volume du son des killzones :",
+    "Afficher les notifications", "Compte à rebours en direct")
+
+ES = _pk(
+    "Próxima alarma: {t} ({when})", "No hay alarmas activas", "Siguiente: {name} {what} ({when})", "Siguiente sesión/killzone: ninguna",
+    "en {h} h {m} min", "en {m} min", "Sincronizando con la hora de Internet...", "Sincronizado con la hora de Internet (diferencia {off:+.2f}s)",
+    "Hora de Internet no disponible (reloj del PC)", "Detener sonido", "Ajustes de alarma...", "Sesiones y Killzones...", "Ajustes...",
+    "Sincronizar ahora con la hora de Internet", "Vista (analógico / digital)", "Solo analógico", "Solo digital", "Analógico + digital",
+    "Mostrar fondo", "Tamaño (la rueda del ratón también sirve)", "Pequeño", "Mediano", "Grande", "Muy grande", "Siempre visible",
+    "Opacidad", "Color", "Blanco", "Azul", "Dorado", "Verde", "Rosa", "Formato de 24 horas", "Mostrar segundos", "Acerca de",
+    "Acuerdo de licencia (EULA)", "Cerrar", "Mostrar / ocultar reloj",
+    "Esfera del reloj", "Color de la esfera", "Auto (como en la foto)", "Negro", "Crema", "Transparente",
+    "Ajustes", "Idioma", "País / zona horaria", "Elegir país...", "Usar la zona horaria de este PC", "Iniciar con Windows",
+    "Activar todas las alarmas", "Activar notificaciones de sesión / killzone", "Activar sonidos de sesión / killzone",
+    "Mostrar cuenta atrás en la ventana de Sesiones", "Cerrar",
+    "Ajustes de alarma", "Grupo {k}", "Repetitiva", "Hora", "Volumen", "Activa", "Añadir", "Editar", "Eliminar",
+    "Activar / Desactivar", "Reproducir", "Guardar", "Cancelar",
+    "Sesiones de Forex y Killzones ICT", "Nombre", "Tipo", "Hora del mercado", "Tu hora", "Estado", "Sesión", "Killzone",
+    "Abierto - cierra en {t}", "Cerrado - abre en {t}", "Volumen del sonido de sesión:", "Volumen del sonido de killzone:",
+    "Mostrar notificaciones", "Cuenta atrás en vivo")
+
+AR = _pk(
+    "المنبّه التالي: {t} ({when})", "لا توجد منبّهات مفعّلة", "التالي: {name} {what} ({when})", "الجلسة/Killzone التالية: لا يوجد",
+    "بعد {h} س {m} د", "بعد {m} دقيقة", "جارٍ المزامنة مع وقت الإنترنت...", "تمت المزامنة مع وقت الإنترنت (الفرق {off:+.2f}ث)",
+    "وقت الإنترنت غير متاح (استخدام ساعة الحاسوب)", "إيقاف الصوت", "إعدادات المنبّه...", "الجلسات و Killzones...", "الإعدادات...",
+    "مزامنة وقت الإنترنت الآن", "العرض (عقارب / رقمي)", "عقارب فقط", "رقمي فقط", "عقارب + رقمي", "إظهار الخلفية",
+    "الحجم (عجلة الماوس تعمل أيضًا)", "صغير", "متوسط", "كبير", "كبير جدًا", "دائمًا في المقدمة", "الشفافية", "اللون", "أبيض", "أزرق",
+    "ذهبي", "أخضر", "وردي", "نظام 24 ساعة", "إظهار الثواني", "حول التطبيق", "اتفاقية الترخيص (EULA)", "إغلاق", "إظهار / إخفاء الساعة",
+    "شكل الساعة", "لون الميناء", "تلقائي (كما في الصورة)", "أسود", "كريمي", "شفاف",
+    "الإعدادات", "اللغة", "الدولة / المنطقة الزمنية", "اختر الدولة...", "استخدام المنطقة الزمنية لهذا الحاسوب", "التشغيل مع ويندوز",
+    "تفعيل جميع المنبّهات", "تفعيل إشعارات الجلسات / Killzone", "تفعيل أصوات الجلسات / Killzone",
+    "إظهار العد التنازلي المباشر في نافذة الجلسات", "إغلاق",
+    "إعدادات المنبّه", "المجموعة {k}", "متكرر", "الوقت", "الصوت", "مفعّل", "إضافة", "تعديل", "حذف", "تشغيل / إيقاف", "تشغيل الصوت",
+    "حفظ", "إلغاء",
+    "جلسات الفوركس و ICT Killzones", "الاسم", "النوع", "وقت السوق", "وقتك", "الحالة", "جلسة", "Killzone",
+    "مفتوح - يُغلق بعد {t}", "مغلق - يُفتح بعد {t}", "مستوى صوت الجلسات:", "مستوى صوت Killzone:", "إظهار الإشعارات",
+    "العد التنازلي المباشر")
+
+ARZ = _pk(
+    "المنبّه الجاي: {t} ({when})", "مفيش منبّهات شغالة", "الجاي: {name} {what} ({when})", "الجلسة/الكيل زون الجاية: مفيش",
+    "كمان {h} س {m} د", "كمان {m} دقيقة", "بيتزامن مع وقت الإنترنت...", "اتزامن مع وقت الإنترنت (الفرق {off:+.2f}ث)",
+    "وقت الإنترنت مش متاح (بنستخدم ساعة الجهاز)", "وقّف الصوت", "إعدادات المنبّه...", "الجلسات و Killzones...", "الإعدادات...",
+    "زامن مع وقت الإنترنت دلوقتي", "الشكل (عقارب / رقمي)", "عقارب بس", "رقمي بس", "عقارب + رقمي", "اعرض الخلفية",
+    "الحجم (عجلة الماوس بتشتغل كمان)", "صغير", "متوسط", "كبير", "كبير أوي", "دايمًا فوق", "الشفافية", "اللون", "أبيض", "أزرق",
+    "دهبي", "أخضر", "وردي", "نظام 24 ساعة", "اعرض الثواني", "عن التطبيق", "اتفاقية الترخيص (EULA)", "قفل", "اعرض / اخفي الساعة",
+    "شكل الساعة", "لون الميناء", "تلقائي (زي الصورة)", "أسود", "كريمي", "شفاف",
+    "الإعدادات", "اللغة", "البلد / المنطقة الزمنية", "اختار البلد...", "استخدم المنطقة الزمنية بتاعة الجهاز", "شغّل مع ويندوز",
+    "فعّل كل المنبّهات", "فعّل إشعارات الجلسات / Killzone", "فعّل أصوات الجلسات / Killzone",
+    "اعرض العد التنازلي المباشر في نافذة الجلسات", "قفل",
+    "إعدادات المنبّه", "المجموعة {k}", "متكرر", "الوقت", "الصوت", "شغّال", "أضف", "عدّل", "احذف", "تشغيل / إيقاف", "شغّل الصوت",
+    "احفظ", "إلغاء",
+    "جلسات الفوركس و ICT Killzones", "الاسم", "النوع", "وقت السوق", "وقتك", "الحالة", "جلسة", "Killzone",
+    "مفتوح - هيقفل بعد {t}", "مقفول - هيفتح بعد {t}", "مستوى صوت الجلسات:", "مستوى صوت Killzone:", "اعرض الإشعارات",
+    "العد التنازلي المباشر")
+
+BN = _pk(
+    "পরবর্তী অ্যালার্ম: {t} ({when})", "কোনো সক্রিয় অ্যালার্ম নেই", "পরবর্তী: {name} {what} ({when})", "পরবর্তী সেশন/কিলজোন: নেই",
+    "{h} ঘণ্টা {m} মিনিট পরে", "{m} মিনিট পরে", "ইন্টারনেট সময়ের সাথে সিঙ্ক হচ্ছে...", "ইন্টারনেট সময়ের সাথে সিঙ্ক হয়েছে (পার্থক্য {off:+.2f}s)",
+    "ইন্টারনেট সময় পাওয়া যায়নি (পিসির ঘড়ি ব্যবহার হচ্ছে)", "শব্দ বন্ধ করুন", "অ্যালার্ম সেটিংস...", "সেশন ও কিলজোন...", "সেটিংস...",
+    "এখনই ইন্টারনেট সময়ের সাথে সিঙ্ক করুন", "প্রদর্শন (অ্যানালগ / ডিজিটাল)", "শুধু অ্যানালগ", "শুধু ডিজিটাল", "অ্যানালগ + ডিজিটাল",
+    "ব্যাকগ্রাউন্ড দেখান", "আকার (মাউস হুইলেও কাজ করে)", "ছোট", "মাঝারি", "বড়", "অনেক বড়", "সবসময় উপরে", "স্বচ্ছতা", "রং", "সাদা",
+    "নীল", "সোনালি", "সবুজ", "গোলাপি", "২৪ ঘণ্টার ফরম্যাট", "সেকেন্ড দেখান", "এই অ্যাপ সম্পর্কে", "লাইসেন্স চুক্তি (EULA)", "বন্ধ করুন",
+    "ঘড়ি দেখান / লুকান",
+    "ঘড়ির মুখ", "ডায়ালের রং", "অটো (ছবির মতো)", "কালো", "ক্রিম", "স্বচ্ছ",
+    "সেটিংস", "ভাষা", "দেশ / টাইম জোন", "দেশ বেছে নিন...", "এই পিসির টাইম জোন ব্যবহার করুন", "উইন্ডোজের সাথে চালু হোক",
+    "সব অ্যালার্ম চালু করুন", "সেশন / কিলজোন নোটিফিকেশন চালু করুন", "সেশন / কিলজোন শব্দ চালু করুন",
+    "সেশন উইন্ডোতে লাইভ কাউন্টডাউন দেখান", "বন্ধ করুন",
+    "অ্যালার্ম সেটিংস", "গ্রুপ {k}", "পুনরাবৃত্ত", "সময়", "ভলিউম", "চালু", "যোগ করুন", "সম্পাদনা", "মুছুন", "চালু / বন্ধ", "শব্দ শুনুন",
+    "সংরক্ষণ", "বাতিল",
+    "ফরেক্স সেশন ও ICT কিলজোন", "নাম", "ধরন", "বাজারের সময়", "আপনার সময়", "অবস্থা", "সেশন", "কিলজোন",
+    "খোলা - {t} পরে বন্ধ হবে", "বন্ধ - {t} পরে খুলবে", "সেশন শব্দের ভলিউম:", "কিলজোন শব্দের ভলিউম:", "নোটিফিকেশন দেখান",
+    "লাইভ কাউন্টডাউন")
+
+PT = _pk(
+    "Próximo alarme: {t} ({when})", "Nenhum alarme ativo", "Próximo: {name} {what} ({when})", "Próxima sessão/killzone: nenhuma",
+    "em {h} h {m} min", "em {m} min", "Sincronizando com a hora da Internet...", "Sincronizado com a hora da Internet (diferença {off:+.2f}s)",
+    "Hora da Internet indisponível (relógio do PC)", "Parar o som", "Configurações de alarme...", "Sessões e Killzones...", "Configurações...",
+    "Sincronizar agora com a hora da Internet", "Visual (analógico / digital)", "Somente analógico", "Somente digital", "Analógico + digital",
+    "Mostrar fundo", "Tamanho (a roda do mouse também funciona)", "Pequeno", "Médio", "Grande", "Muito grande", "Sempre no topo",
+    "Opacidade", "Cor", "Branco", "Azul", "Dourado", "Verde", "Rosa", "Formato de 24 horas", "Mostrar segundos", "Sobre",
+    "Contrato de licença (EULA)", "Fechar", "Mostrar / ocultar relógio",
+    "Mostrador do relógio", "Cor do mostrador", "Auto (como na foto)", "Preto", "Creme", "Transparente",
+    "Configurações", "Idioma", "País / fuso horário", "Escolher país...", "Usar o fuso horário deste PC", "Iniciar com o Windows",
+    "Ativar todos os alarmes", "Ativar notificações de sessão / killzone", "Ativar sons de sessão / killzone",
+    "Mostrar contagem regressiva na janela de Sessões", "Fechar",
+    "Configurações de alarme", "Grupo {k}", "Repetitivo", "Hora", "Volume", "Ativo", "Adicionar", "Editar", "Excluir", "Ligar / Desligar",
+    "Ouvir", "Salvar", "Cancelar",
+    "Sessões Forex e Killzones ICT", "Nome", "Tipo", "Hora do mercado", "Sua hora", "Estado", "Sessão", "Killzone",
+    "Aberto - fecha em {t}", "Fechado - abre em {t}", "Volume do som da sessão:", "Volume do som da killzone:", "Mostrar notificações",
+    "Contagem regressiva ao vivo")
+
+ID = _pk(
+    "Alarm berikutnya: {t} ({when})", "Tidak ada alarm aktif", "Berikutnya: {name} {what} ({when})", "Sesi/killzone berikutnya: tidak ada",
+    "dalam {h} j {m} mnt", "dalam {m} mnt", "Menyinkronkan dengan waktu internet...", "Tersinkron dengan waktu internet (selisih {off:+.2f}s)",
+    "Waktu internet tidak tersedia (memakai jam PC)", "Hentikan suara", "Pengaturan alarm...", "Sesi & Killzone...", "Pengaturan...",
+    "Sinkronkan sekarang dengan waktu internet", "Tampilan (analog / digital)", "Analog saja", "Digital saja", "Analog + digital",
+    "Tampilkan latar belakang", "Ukuran (roda mouse juga bisa)", "Kecil", "Sedang", "Besar", "Sangat besar", "Selalu di atas", "Opasitas",
+    "Warna", "Putih", "Biru", "Emas", "Hijau", "Merah muda", "Format 24 jam", "Tampilkan detik", "Tentang", "Perjanjian lisensi (EULA)",
+    "Tutup", "Tampilkan / sembunyikan jam",
+    "Wajah jam", "Warna dial", "Otomatis (seperti di foto)", "Hitam", "Krem", "Transparan",
+    "Pengaturan", "Bahasa", "Negara / zona waktu", "Pilih negara...", "Gunakan zona waktu PC ini", "Mulai bersama Windows",
+    "Aktifkan semua alarm", "Aktifkan notifikasi sesi / killzone", "Aktifkan suara sesi / killzone",
+    "Tampilkan hitung mundur langsung di jendela Sesi", "Tutup",
+    "Pengaturan alarm", "Grup {k}", "Berulang", "Waktu", "Volume", "Aktif", "Tambah", "Ubah", "Hapus", "Hidup / Mati", "Putar suara",
+    "Simpan", "Batal",
+    "Sesi Forex & Killzone ICT", "Nama", "Jenis", "Waktu pasar", "Waktu Anda", "Status", "Sesi", "Killzone",
+    "Buka - tutup dalam {t}", "Tutup - buka dalam {t}", "Volume suara sesi:", "Volume suara killzone:", "Tampilkan notifikasi",
+    "Hitung mundur langsung")
+
+UR = _pk(
+    "اگلا الارم: {t} ({when})", "کوئی فعال الارم نہیں", "اگلا: {name} {what} ({when})", "اگلا سیشن/Killzone: کوئی نہیں",
+    "{h} گھنٹے {m} منٹ میں", "{m} منٹ میں", "انٹرنیٹ وقت سے سنک ہو رہا ہے...", "انٹرنیٹ وقت سے سنک ہو گیا (فرق {off:+.2f}s)",
+    "انٹرنیٹ وقت دستیاب نہیں (پی سی کی گھڑی استعمال ہو رہی ہے)", "آواز بند کریں", "الارم کی ترتیبات...", "سیشنز اور Killzones...",
+    "ترتیبات...", "ابھی انٹرنیٹ وقت سے سنک کریں", "منظر (اینالاگ / ڈیجیٹل)", "صرف اینالاگ", "صرف ڈیجیٹل", "اینالاگ + ڈیجیٹل",
+    "پس منظر دکھائیں", "سائز (ماؤس وہیل بھی کام کرتا ہے)", "چھوٹا", "درمیانہ", "بڑا", "بہت بڑا", "ہمیشہ اوپر", "شفافیت", "رنگ", "سفید",
+    "نیلا", "سنہری", "سبز", "گلابی", "24 گھنٹے کا فارمیٹ", "سیکنڈ دکھائیں", "اس ایپ کے بارے میں", "لائسنس معاہدہ (EULA)", "بند کریں",
+    "گھڑی دکھائیں / چھپائیں",
+    "گھڑی کا چہرہ", "ڈائل کا رنگ", "خودکار (تصویر کے مطابق)", "کالا", "کریم", "شفاف",
+    "ترتیبات", "زبان", "ملک / ٹائم زون", "ملک منتخب کریں...", "اس پی سی کا ٹائم زون استعمال کریں", "ونڈوز کے ساتھ شروع کریں",
+    "تمام الارم فعال کریں", "سیشن / Killzone نوٹیفکیشن فعال کریں", "سیشن / Killzone آوازیں فعال کریں",
+    "سیشنز ونڈو میں لائیو کاؤنٹ ڈاؤن دکھائیں", "بند کریں",
+    "الارم کی ترتیبات", "گروپ {k}", "بار بار", "وقت", "آواز", "فعال", "شامل کریں", "ترمیم", "حذف کریں", "آن / آف", "آواز سنیں",
+    "محفوظ کریں", "منسوخ",
+    "فاریکس سیشنز اور ICT Killzones", "نام", "قسم", "مارکیٹ کا وقت", "آپ کا وقت", "حالت", "سیشن", "Killzone",
+    "کھلا - {t} میں بند ہوگا", "بند - {t} میں کھلے گا", "سیشن آواز کی بلندی:", "Killzone آواز کی بلندی:", "نوٹیفکیشن دکھائیں",
+    "لائیو کاؤنٹ ڈاؤن")
+
+RU = _pk(
+    "Следующий будильник: {t} ({when})", "Нет активных будильников", "Далее: {name} {what} ({when})", "Следующая сессия/killzone: нет",
+    "через {h} ч {m} мин", "через {m} мин", "Синхронизация с интернет-временем...", "Синхронизировано с интернет-временем (разница {off:+.2f}с)",
+    "Интернет-время недоступно (часы ПК)", "Остановить звук", "Настройки будильника...", "Сессии и Killzones...", "Настройки...",
+    "Синхронизировать сейчас", "Вид (аналоговые / цифровые)", "Только аналоговые", "Только цифровые", "Аналоговые + цифровые",
+    "Показать фон", "Размер (работает и колесо мыши)", "Маленький", "Средний", "Большой", "Очень большой", "Поверх всех окон",
+    "Прозрачность", "Цвет", "Белый", "Синий", "Золотой", "Зелёный", "Розовый", "24-часовой формат", "Показывать секунды", "О программе",
+    "Лицензионное соглашение (EULA)", "Закрыть", "Показать / скрыть часы",
+    "Циферблат", "Цвет циферблата", "Авто (как на фото)", "Чёрный", "Кремовый", "Прозрачный",
+    "Настройки", "Язык", "Страна / часовой пояс", "Выбрать страну...", "Использовать часовой пояс этого ПК", "Запускать вместе с Windows",
+    "Включить все будильники", "Включить уведомления о сессиях / killzone", "Включить звуки сессий / killzone",
+    "Показывать живой обратный отсчёт в окне сессий", "Закрыть",
+    "Настройки будильника", "Группа {k}", "Повторяющийся", "Время", "Громкость", "Вкл", "Добавить", "Изменить", "Удалить", "Вкл / Выкл",
+    "Прослушать", "Сохранить", "Отмена",
+    "Сессии Forex и ICT Killzones", "Название", "Тип", "Время рынка", "Ваше время", "Статус", "Сессия", "Killzone",
+    "Открыто - закроется через {t}", "Закрыто - откроется через {t}", "Громкость звука сессий:", "Громкость звука killzone:",
+    "Показывать уведомления", "Живой обратный отсчёт")
+
+DE = _pk(
+    "Nächster Wecker: {t} ({when})", "Keine aktiven Wecker", "Als Nächstes: {name} {what} ({when})", "Nächste Session/Killzone: keine",
+    "in {h} Std {m} Min", "in {m} Min", "Synchronisiere mit Internetzeit...", "Mit Internetzeit synchronisiert (Abweichung {off:+.2f}s)",
+    "Internetzeit nicht verfügbar (PC-Uhr wird verwendet)", "Ton stoppen", "Wecker-Einstellungen...", "Sessions & Killzones...",
+    "Einstellungen...", "Jetzt mit Internetzeit synchronisieren", "Ansicht (Analog / Digital)", "Nur analog", "Nur digital",
+    "Analog + Digital", "Hintergrund anzeigen", "Größe (Mausrad funktioniert auch)", "Klein", "Mittel", "Groß", "Sehr groß",
+    "Immer im Vordergrund", "Deckkraft", "Farbe", "Weiß", "Blau", "Gold", "Grün", "Rosa", "24-Stunden-Format", "Sekunden anzeigen",
+    "Über", "Lizenzvereinbarung (EULA)", "Schließen", "Uhr anzeigen / ausblenden",
+    "Zifferblatt", "Zifferblattfarbe", "Auto (wie auf dem Foto)", "Schwarz", "Creme", "Transparent",
+    "Einstellungen", "Sprache", "Land / Zeitzone", "Land auswählen...", "Zeitzone dieses PCs verwenden", "Mit Windows starten",
+    "Alle Wecker aktivieren", "Session-/Killzone-Benachrichtigungen aktivieren", "Session-/Killzone-Töne aktivieren",
+    "Live-Countdown im Sessions-Fenster anzeigen", "Schließen",
+    "Wecker-Einstellungen", "Gruppe {k}", "Wiederholend", "Zeit", "Lautstärke", "An", "Hinzufügen", "Bearbeiten", "Löschen", "An / Aus",
+    "Ton abspielen", "Speichern", "Abbrechen",
+    "Forex-Sessions & ICT-Killzones", "Name", "Typ", "Marktzeit", "Ihre Zeit", "Status", "Session", "Killzone",
+    "Offen - schließt in {t}", "Geschlossen - öffnet in {t}", "Lautstärke Session-Ton:", "Lautstärke Killzone-Ton:",
+    "Benachrichtigungen anzeigen", "Live-Countdown")
+
+JA = _pk(
+    "次のアラーム：{t}（{when}）", "有効なアラームはありません", "次：{name} {what}（{when}）", "次のセッション/キルゾーン：なし",
+    "{h}時間{m}分後", "{m}分後", "インターネット時刻と同期中...", "インターネット時刻と同期しました（差 {off:+.2f}秒）",
+    "インターネット時刻を取得できません（PCの時計を使用）", "サウンドを停止", "アラーム設定...", "セッションとキルゾーン...", "設定...",
+    "今すぐインターネット時刻と同期", "表示（アナログ／デジタル）", "アナログのみ", "デジタルのみ", "アナログ＋デジタル", "背景を表示",
+    "サイズ（マウスホイールも使えます）", "小", "中", "大", "特大", "常に手前に表示", "不透明度", "色", "白", "青", "金", "緑", "ピンク",
+    "24時間表示", "秒を表示", "このアプリについて", "使用許諾契約 (EULA)", "閉じる", "時計の表示／非表示",
+    "時計の文字盤", "文字盤の色", "自動（写真どおり）", "黒", "クリーム", "透明",
+    "設定", "言語", "国／タイムゾーン", "国を選択...", "このPCのタイムゾーンを使用", "Windows起動時に開始",
+    "すべてのアラームを有効にする", "セッション／キルゾーン通知を有効にする", "セッション／キルゾーン音を有効にする",
+    "セッション画面にライブカウントダウンを表示", "閉じる",
+    "アラーム設定", "グループ {k}", "繰り返し", "時刻", "音量", "有効", "追加", "編集", "削除", "オン／オフ", "再生", "保存", "キャンセル",
+    "FXセッションとICTキルゾーン", "名前", "種類", "市場時間", "あなたの時間", "状態", "セッション", "キルゾーン",
+    "オープン - {t}後にクローズ", "クローズ - {t}後にオープン", "セッション音の音量：", "キルゾーン音の音量：", "通知を表示",
+    "ライブカウントダウン")
+
+PCM = _pk(
+    "Next alarm: {t} ({when})", "No alarm dey active", "Next: {name} {what} ({when})", "Next session/killzone: nothing",
+    "after {h}h {m}m", "after {m} min", "E dey sync with internet time...", "E don sync with internet time (difference {off:+.2f}s)",
+    "Internet time no dey available (we dey use PC clock)", "Stop di sound", "Alarm settings...", "Sessions & Killzones...", "Settings...",
+    "Sync with internet time now", "How e go look (Analog / Digital)", "Analog only", "Digital only", "Analog + Digital",
+    "Show background", "Size (mouse wheel dey work too)", "Small", "Medium", "Big", "Very big", "Always dey for top", "How clear e be",
+    "Colour", "White", "Blue", "Gold", "Green", "Pink", "24-hour format", "Show seconds", "About dis app", "License agreement (EULA)",
+    "Close", "Show / hide clock",
+    "Clock face", "Dial colour", "Auto (as e dey for di photo)", "Black", "Cream", "Transparent",
+    "Settings", "Language", "Country / time zone", "Choose country...", "Use dis PC time zone", "Start wit Windows",
+    "Turn on all alarm", "Turn on session / killzone notification", "Turn on session / killzone sound",
+    "Show live countdown for Sessions window", "Close",
+    "Alarm settings", "Group {k}", "Repeating", "Time", "Volume", "On", "Add", "Edit", "Delete", "On / Off", "Play sound", "Save", "Cancel",
+    "Forex Sessions & ICT Killzones", "Name", "Type", "Market time", "Your time", "Status", "Session", "Killzone",
+    "Open - e go close after {t}", "Close - e go open after {t}", "Session sound volume:", "Killzone sound volume:",
+    "Show notification", "Live countdown")
+
+MR = _pk(
+    "पुढील अलार्म: {t} ({when})", "कोणताही सक्रिय अलार्म नाही", "पुढे: {name} {what} ({when})", "पुढील सेशन/किलझोन: नाही",
+    "{h} तास {m} मिनिटांत", "{m} मिनिटांत", "इंटरनेट वेळेशी सिंक होत आहे...", "इंटरनेट वेळेशी सिंक झाले (फरक {off:+.2f}s)",
+    "इंटरनेट वेळ मिळाली नाही (पीसीचे घड्याळ वापरत आहे)", "आवाज थांबवा", "अलार्म सेटिंग्ज...", "सेशन्स आणि किलझोन्स...", "सेटिंग्ज...",
+    "आता इंटरनेट वेळेशी सिंक करा", "दृश्य (ॲनालॉग / डिजिटल)", "फक्त ॲनालॉग", "फक्त डिजिटल", "ॲनालॉग + डिजिटल", "पार्श्वभूमी दाखवा",
+    "आकार (माउस व्हील देखील चालते)", "लहान", "मध्यम", "मोठा", "खूप मोठा", "नेहमी वर", "पारदर्शकता", "रंग", "पांढरा", "निळा", "सोनेरी",
+    "हिरवा", "गुलाबी", "२४ तासांचे स्वरूप", "सेकंद दाखवा", "या ॲपबद्दल", "परवाना करार (EULA)", "बंद करा", "घड्याळ दाखवा / लपवा",
+    "घड्याळाचा चेहरा", "डायलचा रंग", "ऑटो (फोटोप्रमाणे)", "काळा", "क्रीम", "पारदर्शक",
+    "सेटिंग्ज", "भाषा", "देश / टाइम झोन", "देश निवडा...", "या पीसीचा टाइम झोन वापरा", "Windows सोबत सुरू करा",
+    "सर्व अलार्म सुरू करा", "सेशन / किलझोन सूचना सुरू करा", "सेशन / किलझोन आवाज सुरू करा",
+    "सेशन्स विंडोमध्ये लाइव्ह काउंटडाउन दाखवा", "बंद करा",
+    "अलार्म सेटिंग्ज", "गट {k}", "पुनरावृत्ती", "वेळ", "आवाज", "चालू", "जोडा", "संपादित करा", "हटवा", "चालू / बंद", "आवाज ऐका",
+    "जतन करा", "रद्द करा",
+    "फॉरेक्स सेशन्स आणि ICT किलझोन्स", "नाव", "प्रकार", "बाजाराची वेळ", "तुमची वेळ", "स्थिती", "सेशन", "किलझोन",
+    "उघडे - {t} नंतर बंद होईल", "बंद - {t} नंतर उघडेल", "सेशन आवाजाची पातळी:", "किलझोन आवाजाची पातळी:", "सूचना दाखवा",
+    "लाइव्ह काउंटडाउन")
+
+VI = _pk(
+    "Báo thức tiếp theo: {t} ({when})", "Không có báo thức nào đang bật", "Tiếp theo: {name} {what} ({when})", "Phiên/killzone tiếp theo: không có",
+    "sau {h} giờ {m} phút", "sau {m} phút", "Đang đồng bộ với giờ Internet...", "Đã đồng bộ với giờ Internet (chênh lệch {off:+.2f}s)",
+    "Không có giờ Internet (dùng đồng hồ máy tính)", "Dừng âm thanh", "Cài đặt báo thức...", "Phiên giao dịch & Killzone...", "Cài đặt...",
+    "Đồng bộ với giờ Internet ngay", "Hiển thị (Kim / Số)", "Chỉ đồng hồ kim", "Chỉ đồng hồ số", "Kim + Số", "Hiện nền",
+    "Kích thước (con lăn chuột cũng dùng được)", "Nhỏ", "Vừa", "Lớn", "Rất lớn", "Luôn ở trên cùng", "Độ mờ", "Màu", "Trắng", "Xanh dương",
+    "Vàng kim", "Xanh lá", "Hồng", "Định dạng 24 giờ", "Hiện giây", "Giới thiệu", "Thỏa thuận cấp phép (EULA)", "Đóng", "Hiện / ẩn đồng hồ",
+    "Mặt đồng hồ", "Màu mặt số", "Tự động (như trong ảnh)", "Đen", "Kem", "Trong suốt",
+    "Cài đặt", "Ngôn ngữ", "Quốc gia / múi giờ", "Chọn quốc gia...", "Dùng múi giờ của máy tính này", "Khởi động cùng Windows",
+    "Bật tất cả báo thức", "Bật thông báo phiên / killzone", "Bật âm thanh phiên / killzone",
+    "Hiện đếm ngược trực tiếp trong cửa sổ Phiên", "Đóng",
+    "Cài đặt báo thức", "Nhóm {k}", "Lặp lại", "Giờ", "Âm lượng", "Bật", "Thêm", "Sửa", "Xóa", "Bật / Tắt", "Nghe thử", "Lưu", "Hủy",
+    "Phiên Forex & Killzone ICT", "Tên", "Loại", "Giờ thị trường", "Giờ của bạn", "Trạng thái", "Phiên", "Killzone",
+    "Mở - đóng sau {t}", "Đóng - mở sau {t}", "Âm lượng âm thanh phiên:", "Âm lượng âm thanh killzone:", "Hiện thông báo",
+    "Đếm ngược trực tiếp")
+
+TE = _pk(
+    "తదుపరి అలారం: {t} ({when})", "యాక్టివ్ అలారాలు లేవు", "తదుపరి: {name} {what} ({when})", "తదుపరి సెషన్/కిల్‌జోన్: లేదు",
+    "{h} గం {m} నిమిషాల్లో", "{m} నిమిషాల్లో", "ఇంటర్నెట్ సమయంతో సింక్ అవుతోంది...", "ఇంటర్నెట్ సమయంతో సింక్ అయింది (తేడా {off:+.2f}s)",
+    "ఇంటర్నెట్ సమయం అందుబాటులో లేదు (PC గడియారం వాడుతున్నాం)", "శబ్దం ఆపండి", "అలారం సెట్టింగ్‌లు...", "సెషన్లు & కిల్‌జోన్లు...",
+    "సెట్టింగ్‌లు...", "ఇప్పుడే ఇంటర్నెట్ సమయంతో సింక్ చేయండి", "వీక్షణ (అనలాగ్ / డిజిటల్)", "అనలాగ్ మాత్రమే", "డిజిటల్ మాత్రమే",
+    "అనలాగ్ + డిజిటల్", "నేపథ్యం చూపించు", "పరిమాణం (మౌస్ వీల్ కూడా పనిచేస్తుంది)", "చిన్నది", "మధ్యస్థం", "పెద్దది", "చాలా పెద్దది",
+    "ఎల్లప్పుడూ పైన", "పారదర్శకత", "రంగు", "తెలుపు", "నీలం", "బంగారం", "ఆకుపచ్చ", "గులాబీ", "24 గంటల ఫార్మాట్", "సెకన్లు చూపించు",
+    "ఈ యాప్ గురించి", "లైసెన్స్ ఒప్పందం (EULA)", "మూసివేయి", "గడియారం చూపించు / దాచు",
+    "గడియారం ముఖం", "డయల్ రంగు", "ఆటో (ఫోటోలో లాగా)", "నలుపు", "క్రీమ్", "పారదర్శకం",
+    "సెట్టింగ్‌లు", "భాష", "దేశం / టైమ్ జోన్", "దేశాన్ని ఎంచుకోండి...", "ఈ PC టైమ్ జోన్ వాడండి", "Windowsతో పాటు ప్రారంభించు",
+    "అన్ని అలారాలను ఆన్ చేయి", "సెషన్ / కిల్‌జోన్ నోటిఫికేషన్లు ఆన్ చేయి", "సెషన్ / కిల్‌జోన్ శబ్దాలు ఆన్ చేయి",
+    "సెషన్ల విండోలో లైవ్ కౌంట్‌డౌన్ చూపించు", "మూసివేయి",
+    "అలారం సెట్టింగ్‌లు", "గ్రూప్ {k}", "పునరావృతం", "సమయం", "వాల్యూమ్", "ఆన్", "జోడించు", "సవరించు", "తొలగించు", "ఆన్ / ఆఫ్",
+    "శబ్దం వినండి", "సేవ్", "రద్దు",
+    "ఫారెక్స్ సెషన్లు & ICT కిల్‌జోన్లు", "పేరు", "రకం", "మార్కెట్ సమయం", "మీ సమయం", "స్థితి", "సెషన్", "కిల్‌జోన్",
+    "తెరిచి ఉంది - {t} లో మూసివేస్తుంది", "మూసి ఉంది - {t} లో తెరుస్తుంది", "సెషన్ శబ్దం వాల్యూమ్:", "కిల్‌జోన్ శబ్దం వాల్యూమ్:",
+    "నోటిఫికేషన్లు చూపించు", "లైవ్ కౌంట్‌డౌన్")
+
+SW = _pk(
+    "Kengele inayofuata: {t} ({when})", "Hakuna kengele zinazotumika", "Ifuatayo: {name} {what} ({when})", "Kipindi/killzone kinachofuata: hakuna",
+    "baada ya saa {h} dakika {m}", "baada ya dakika {m}", "Inasawazisha na saa ya mtandao...", "Imesawazishwa na saa ya mtandao (tofauti {off:+.2f}s)",
+    "Saa ya mtandao haipatikani (inatumia saa ya kompyuta)", "Simamisha sauti", "Mipangilio ya kengele...", "Vipindi na Killzones...",
+    "Mipangilio...", "Sawazisha sasa na saa ya mtandao", "Mwonekano (Analogi / Dijitali)", "Analogi pekee", "Dijitali pekee", "Analogi + Dijitali",
+    "Onyesha mandharinyuma", "Ukubwa (gurudumu la kipanya pia linafanya kazi)", "Ndogo", "Wastani", "Kubwa", "Kubwa sana", "Daima juu",
+    "Uwazi", "Rangi", "Nyeupe", "Samawati", "Dhahabu", "Kijani", "Waridi", "Mfumo wa saa 24", "Onyesha sekunde", "Kuhusu programu hii",
+    "Makubaliano ya leseni (EULA)", "Funga", "Onyesha / ficha saa",
+    "Uso wa saa", "Rangi ya kiwango", "Otomatiki (kama kwenye picha)", "Nyeusi", "Krimu", "Uwazi kamili",
+    "Mipangilio", "Lugha", "Nchi / ukanda wa saa", "Chagua nchi...", "Tumia ukanda wa saa wa kompyuta hii", "Anza pamoja na Windows",
+    "Washa kengele zote", "Washa arifa za kipindi / killzone", "Washa sauti za kipindi / killzone",
+    "Onyesha kuhesabu kwa moja kwa moja kwenye dirisha la Vipindi", "Funga",
+    "Mipangilio ya kengele", "Kundi {k}", "Inayojirudia", "Saa", "Sauti", "Imewashwa", "Ongeza", "Hariri", "Futa", "Washa / Zima",
+    "Sikiliza sauti", "Hifadhi", "Ghairi",
+    "Vipindi vya Forex na ICT Killzones", "Jina", "Aina", "Saa ya soko", "Saa yako", "Hali", "Kipindi", "Killzone",
+    "Wazi - hufungwa baada ya {t}", "Imefungwa - hufunguliwa baada ya {t}", "Sauti ya kipindi:", "Sauti ya killzone:", "Onyesha arifa",
+    "Kuhesabu moja kwa moja")
+
+HA = _pk(
+    "Ƙararrawa ta gaba: {t} ({when})", "Babu ƙararrawa mai aiki", "Na gaba: {name} {what} ({when})", "Zaman/killzone na gaba: babu",
+    "cikin awa {h} mintuna {m}", "cikin mintuna {m}", "Ana daidaita lokaci da na intanet...", "An daidaita da lokacin intanet (bambanci {off:+.2f}s)",
+    "Babu lokacin intanet (ana amfani da agogon kwamfuta)", "Dakatar da sauti", "Saitunan ƙararrawa...", "Zaman kasuwa da Killzones...",
+    "Saituna...", "Daidaita yanzu da lokacin intanet", "Kallo (Analog / Dijital)", "Analog kawai", "Dijital kawai", "Analog + Dijital",
+    "Nuna bango", "Girma (ƙugiyar linzamin kwamfuta ma tana aiki)", "Ƙarami", "Matsakaici", "Babba", "Babba sosai", "Koyaushe a sama",
+    "Haske-ratsawa", "Launi", "Fari", "Shuɗi", "Zinariya", "Kore", "Hoda", "Tsarin awa 24", "Nuna daƙiƙu", "Game da wannan manhaja",
+    "Yarjejeniyar lasisi (EULA)", "Rufe", "Nuna / ɓoye agogo",
+    "Fuskar agogo", "Launin fuskar agogo", "Kai tsaye (kamar a hoto)", "Baƙi", "Kirim", "Mai bayyana",
+    "Saituna", "Harshe", "Ƙasa / yankin lokaci", "Zaɓi ƙasa...", "Yi amfani da yankin lokaci na wannan kwamfuta", "Fara tare da Windows",
+    "Kunna dukkan ƙararrawa", "Kunna sanarwar zaman kasuwa / killzone", "Kunna sautin zaman kasuwa / killzone",
+    "Nuna ƙidayar kai tsaye a taga Zaman kasuwa", "Rufe",
+    "Saitunan ƙararrawa", "Rukuni {k}", "Mai maimaitawa", "Lokaci", "Ƙarar sauti", "A kunne", "Ƙara", "Gyara", "Share", "Kunna / Kashe",
+    "Saurari sauti", "Ajiye", "Soke",
+    "Zaman Forex da ICT Killzones", "Suna", "Nau'i", "Lokacin kasuwa", "Lokacinka", "Matsayi", "Zama", "Killzone",
+    "A buɗe - zai rufe cikin {t}", "A rufe - zai buɗe cikin {t}", "Ƙarar sautin zama:", "Ƙarar sautin killzone:", "Nuna sanarwa",
+    "Ƙidayar kai tsaye")
+
+TR = _pk(
+    "Sonraki alarm: {t} ({when})", "Etkin alarm yok", "Sıradaki: {name} {what} ({when})", "Sonraki seans/killzone: yok",
+    "{h} sa {m} dk sonra", "{m} dk sonra", "İnternet saatiyle eşitleniyor...", "İnternet saatiyle eşitlendi (fark {off:+.2f}s)",
+    "İnternet saati alınamadı (bilgisayar saati kullanılıyor)", "Sesi durdur", "Alarm ayarları...", "Seanslar ve Killzone'lar...", "Ayarlar...",
+    "İnternet saatiyle şimdi eşitle", "Görünüm (Analog / Dijital)", "Yalnızca analog", "Yalnızca dijital", "Analog + Dijital",
+    "Arka planı göster", "Boyut (fare tekerleği de çalışır)", "Küçük", "Orta", "Büyük", "Çok büyük", "Her zaman üstte", "Saydamlık",
+    "Renk", "Beyaz", "Mavi", "Altın", "Yeşil", "Pembe", "24 saat biçimi", "Saniyeleri göster", "Hakkında", "Lisans sözleşmesi (EULA)",
+    "Kapat", "Saati göster / gizle",
+    "Saat kadranı", "Kadran rengi", "Otomatik (fotoğraftaki gibi)", "Siyah", "Krem", "Şeffaf",
+    "Ayarlar", "Dil", "Ülke / saat dilimi", "Ülke seç...", "Bu bilgisayarın saat dilimini kullan", "Windows ile başlat",
+    "Tüm alarmları etkinleştir", "Seans / killzone bildirimlerini etkinleştir", "Seans / killzone seslerini etkinleştir",
+    "Seanslar penceresinde canlı geri sayımı göster", "Kapat",
+    "Alarm ayarları", "Grup {k}", "Tekrarlayan", "Saat", "Ses", "Açık", "Ekle", "Düzenle", "Sil", "Aç / Kapat", "Sesi dinle", "Kaydet", "İptal",
+    "Forex Seansları ve ICT Killzone'ları", "Ad", "Tür", "Piyasa saati", "Sizin saatiniz", "Durum", "Seans", "Killzone",
+    "Açık - {t} sonra kapanır", "Kapalı - {t} sonra açılır", "Seans sesi düzeyi:", "Killzone sesi düzeyi:", "Bildirimleri göster",
+    "Canlı geri sayım")
+
+LANGS = {"en": ("English", EN), "si": ("සිංහල", SI), "ta": ("தமிழ்", TA), "hi": ("हिन्दी", HI), "zh": ("中文 (简体)", ZH),
+         "fil": ("Filipino", FIL), "fr": ("Français", FR), "es": ("Español", ES), "ar": ("العربية (الفصحى)", AR),
+         "arz": ("مصرى (Egyptian Arabic)", ARZ), "bn": ("বাংলা", BN), "pt": ("Português", PT), "id": ("Bahasa Indonesia", ID),
+         "ur": ("اردو", UR), "ru": ("Русский", RU), "de": ("Deutsch", DE), "ja": ("日本語", JA), "pcm": ("Naijá (Nigerian Pidgin)", PCM),
+         "mr": ("मराठी", MR), "vi": ("Tiếng Việt", VI), "te": ("తెలుగు", TE), "sw": ("Kiswahili", SW), "ha": ("Hausa", HA),
+         "tr": ("Türkçe", TR)}
 LANG = "en"
 
 
@@ -348,8 +721,12 @@ def load_external_languages():
             pass
 
 
+FONT_BY_LANG = {"zh": "Microsoft YaHei UI", "ja": "Yu Gothic UI", "si": "Nirmala UI", "ta": "Nirmala UI", "hi": "Nirmala UI",
+                "bn": "Nirmala UI", "mr": "Nirmala UI", "te": "Nirmala UI"}
+
+
 def F(size=10, bold=False):
-    return ("Microsoft YaHei UI" if LANG == "zh" else "Nirmala UI", size, "bold" if bold else "normal")
+    return (FONT_BY_LANG.get(LANG, "Segoe UI"), size, "bold" if bold else "normal")
 
 
 # ---------------------------------------------------------------- ශබ්ද සෑදීම
@@ -889,7 +1266,7 @@ def default_settings():
 
     return {
         "lang": "en", "country": None, "use24h": False, "seconds": True, "topmost": True, "alpha": 85,
-        "color": "white", "x": None, "y": None, "mode": "both", "bg": False, "d": 130, "dw": 150, "dh": 44,
+        "color": "white", "face": "classic", "dial": "auto", "x": None, "y": None, "mode": "both", "bg": False, "d": 130, "dw": 150, "dh": 44,
         "notify": True, "alarms_on": True, "sess_sound": True, "countdown": True,
         "session_vol": 80, "kill_vol": 80, "interval": {"on": False, "n": 5, "vol": 80},
         "entries": default_entries(),
@@ -903,7 +1280,7 @@ def load_settings():
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             data = json.load(f)
-        for k in ("lang", "country", "use24h", "seconds", "topmost", "alpha", "color", "x", "y", "mode", "bg", "d", "dw",
+        for k in ("lang", "country", "use24h", "seconds", "topmost", "alpha", "color", "face", "dial", "x", "y", "mode", "bg", "d", "dw",
                   "dh", "notify", "alarms_on", "sess_sound", "countdown", "session_vol", "kill_vol"):
             if k in data:
                 s[k] = data[k]
@@ -934,6 +1311,10 @@ def load_settings():
         s["alpha"] = 85
     if s["mode"] not in ("analog", "digital", "both"):
         s["mode"] = "both"
+    if s["face"] not in FACE_IDS:
+        s["face"] = "classic"
+    if s["dial"] not in DIALS:
+        s["dial"] = "auto"
     if s["country"] not in COUNTRY_TZ:
         s["country"] = None
     try:
@@ -944,6 +1325,237 @@ def load_settings():
         s["d"], s["dw"], s["dh"] = 130, 150, 44
         s["interval"] = {"on": False, "n": 5, "vol": 80}
     return s
+
+
+# ---------------------------------------------------------------- Clock faces (rendered with Pillow, anti-aliased)
+FACE_FONTS = {
+    "sans_bold": ["arialbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"],
+    "sans": ["arial.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "DejaVuSans.ttf"],
+    "serif_bold": ["timesbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"],
+    "serif": ["times.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf", "DejaVuSerif.ttf"],
+    "wide": ["bahnschrift.ttf", "arialbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"],
+}
+_fc = {}
+ROMAN = ["I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
+
+
+def face_font(kind, px):
+    key = (kind, int(px))
+    if key not in _fc:
+        f = None
+        for name in FACE_FONTS[kind]:
+            try:
+                f = ImageFont.truetype(name, int(px))
+                break
+            except Exception:
+                continue
+        _fc[key] = f or ImageFont.load_default()
+    return _fc[key]
+
+
+def _h(style, col, sec, hw=.055, mw=.04, hl=.50, ml=.78, tail=.12, sl=.84, sw=.012, st=.20, stripe=None):
+    return {"style": style, "col": col, "sec": sec, "hw": hw, "mw": mw, "hl": hl, "ml": ml, "tail": tail,
+            "sl": sl, "sw": sw, "st": st, "stripe": stripe}
+
+
+def _face(i, name, bezel, bw, dial, ink, num, ticks, hands, **kw):
+    d = {"id": i, "name": name, "bezel": bezel, "bw": bw, "dial": dial, "ink": ink, "num": num, "ticks": ticks,
+         "hands": hands, "ring": 0, "shadow": True, "hub": "#2a2a2a"}
+    d.update(kw)
+    return d
+
+
+# numerals = (kind, font, size, radius, horizontal stretch)   (fractions of the dial radius)
+FACES = [
+    _face("classic", "Classic White", ("#3c3c3c", "#0c0c0c"), .05, ("#f1f1f1", "#ffffff"), "#151515",
+          ("arabic", "sans_bold", .215, .745, 1.0), "min", _h("baton", "#111111", "#d8171e", hw=.050, mw=.036, ml=.80), hub="#303030"),
+    _face("wide", "Modern Wide", ("#505050", "#0e0e0e"), .10, ("#e4e4e4", "#ffffff"), "#0a0a0a",
+          ("arabic", "wide", .19, .76, 1.45), "none", _h("stick", "#0a0a0a", "#0a0a0a", hw=.032, mw=.026, hl=.52, ml=.76, tail=.14, sw=.010, st=.12), hub="#111111"),
+    _face("silver", "Silver Quartz", ("#f0f0f0", "#858585"), .075, ("#f2f2f2", "#ffffff"), "#101010",
+          ("arabic", "sans_bold", .20, .735, 1.0), "bar", _h("outline", "#101010", "#d8171e", hw=.058, mw=.042, stripe="#ffffff"), hub="#202020"),
+    _face("glossy", "Glossy Rim", ("#4a4a4a", "#050505"), .10, ("#d8d8d8", "#f6f6f6"), "#0d0d0d",
+          ("arabic", "sans_bold", .19, .70, 1.0), "bar", _h("baton", "#0d0d0d", "#d8171e", hw=.05, mw=.036), hub="#202020"),
+    _face("serif", "Serif Bold", ("#303030", "#000000"), .10, ("#eeeeee", "#ffffff"), "#050505",
+          ("arabic", "serif_bold", .24, .725, 1.0), "bar", _h("spade", "#050505", "#d8171e", hw=.075, mw=.060, tail=.14), hub="#c9c9c9"),
+    _face("rail", "Railroad", ("#2a2a2a", "#000000"), .10, ("#ececec", "#fdfdfd"), "#0a0a0a",
+          ("arabic", "serif_bold", .20, .68, 1.0), "rail", _h("tapered", "#0a0a0a", "#0a0a0a", hw=.060, mw=.045, sw=.010, st=.22), hub="#1a1a1a"),
+    _face("midnight", "Midnight Black", ("#2e2e2e", "#080808"), .04, ("#1b1b1b", "#262626"), "#f4f4f4",
+          ("arabic", "sans", .19, .745, 1.0), "min", _h("baton", "#f7f7f7", "#f7f7f7", hw=.048, mw=.034), hub="#f7f7f7", shadow=False),
+    _face("graphite", "Graphite", ("#bdbdbd", "#666666"), .055, ("#222222", "#303030"), "#f2f2f2",
+          ("arabic", "sans_bold", .17, .73, 1.0), "block", _h("baton", "#f2f2f2", "#f2f2f2", hw=.055, mw=.045), hub="#f2f2f2", shadow=False),
+    _face("minimal", "Minimal Black", ("#2f2f2f", "#0a0a0a"), .035, ("#171717", "#1d1d1d"), "#f7f7f7",
+          ("none", "sans", 0, 0, 1.0), "hour", _h("baton", "#f7f7f7", "#f7f7f7", hw=.036, mw=.028), hub="#f7f7f7", shadow=False),
+    _face("gold", "Gold Cream", ("#f8e28a", "#a47c1c"), .06, ("#e8d595", "#f5ebbd"), "#14110a",
+          ("arabic", "sans_bold", .235, .735, 1.0), "min", _h("tapered", "#14110a", "#3a2f12", hw=.070, mw=.050), hub="#14110a"),
+    _face("blue", "Blue Quartz", ("#3a74f5", "#0a2a95"), .10, ("#e9e9e9", "#ffffff"), "#0b0b0b",
+          ("arabic", "serif", .23, .715, 1.0), "min", _h("outline", "#0b0b0b", "#0b0b0b", hw=.060, mw=.045, stripe="#ffffff"), hub="#0b0b0b"),
+    _face("vintage", "Vintage Wood", ("#9d5e2c", "#3d1e0c"), .16, ("#e6cf9d", "#f2deb2"), "#17100a",
+          ("roman", "serif_bold", .20, .70, 1.0), "rail", _h("spade", "#17100a", "#17100a", hw=.075, mw=.060, tail=.12, sw=.010), hub="#2a1a0c", ring=.48),
+]
+FACE_BY_ID = {f["id"]: f for f in FACES}
+FACE_IDS = set(FACE_BY_ID) | {"transparent"}
+FACE_MENU = [(f["id"], f"{i + 1} · {f['name']}") for i, f in enumerate(FACES)] + [("transparent", "")]
+DIAL_COLORS = {"black": (("#141414", "#1f1f1f"), "#f2f2f2"), "white": (("#ececec", "#ffffff"), "#141414"),
+               "cream": (("#e9dcb0", "#f7eed0"), "#1c1710")}
+DIALS = ("auto", "black", "white", "cream")
+DIAL_KEYS = {"auto": "d_auto", "black": "c_black", "white": "c_white", "cream": "c_cream"}
+HAVE_FACES = Image is not None and ImageDraw is not None and ImageFont is not None and ImageTk is not None
+_face_cache = {}
+
+
+def face_spec(fid, override="auto"):
+    sp = dict(FACE_BY_ID[fid])
+    sp["hands"] = dict(sp["hands"])
+    if override in DIAL_COLORS:
+        dial, ink = DIAL_COLORS[override]
+        sp["dial"], sp["ink"], sp["hub"] = dial, ink, ink
+        sp["shadow"] = override != "black"
+        sp["hands"].update(col=ink, sec="#e0332f", stripe=dial[1] if sp["hands"]["style"] == "outline" else None)
+    return sp
+
+
+def render_face(fid, D, override="auto"):
+    """Static part of the clock (bezel, dial, ticks, numerals) as a D x D RGBA image"""
+    key = (fid, D, override)
+    if key in _face_cache:
+        return _face_cache[key]
+    sp = face_spec(fid, override)
+    S = 3 if D <= 320 else 2
+    N = D * S
+    cx = cy = N / 2
+    R = N / 2 - S
+    bw = sp["bw"] * R
+    dr = R - bw
+    im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    steps = max(2, int(bw))
+    for i in range(steps):  # bezel: outer -> inner colour
+        r = R - bw * i / steps
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["bezel"][0], sp["bezel"][1], i / (steps - 1)))
+    steps = max(8, min(int(dr), 140))
+    for i in range(steps):  # dial: soft vignette (edge -> centre)
+        r = dr * (1 - i / steps)
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["dial"][0], sp["dial"][1], i / (steps - 1)))
+    sh = Image.new("RGBA", (N, N), (0, 0, 0, 0))  # inner shadow near the bezel
+    sd = ImageDraw.Draw(sh)
+    k = max(3, int(dr * .06))
+    for i in range(k):
+        r = dr - i
+        sd.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(0, 0, 0, int(70 * (1 - i / k) ** 2)), width=2)
+    im = Image.alpha_composite(im, sh)
+    d = ImageDraw.Draw(im)
+    ink = sp["ink"]
+
+    def pt(r, a):
+        return cx + r * math.sin(a), cy - r * math.cos(a)
+
+    kind = sp["ticks"]
+    if kind == "rail":
+        for rr in (.935, .965):
+            d.ellipse([cx - dr * rr, cy - dr * rr, cx + dr * rr, cy + dr * rr], outline=ink, width=max(1, int(dr * .006)))
+    if sp["ring"]:
+        rr = dr * sp["ring"]
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=ink, width=max(1, int(dr * .006)))
+    for i in range(60 if kind != "none" else 0):
+        a, hr = math.radians(i * 6), i % 5 == 0
+        if kind == "min":
+            r1, r2, w = dr * (.90 if hr else .935), dr * .975, dr * (.014 if hr else .007)
+        elif kind == "bar":
+            r1, r2, w = (dr * .86, dr * .975, dr * .042) if hr else (dr * .945, dr * .975, dr * .008)
+        elif kind == "rail":
+            r1, r2, w = dr * (.90 if hr else .935), dr * .965, dr * (.016 if hr else .007)
+        elif kind == "block":
+            r1, r2, w = (dr * .90, dr * .975, dr * .035) if hr else (dr * .94, dr * .975, dr * .016)
+        else:  # "hour"
+            if not hr:
+                continue
+            r1, r2, w = dr * .86, dr * .975, dr * .012
+        d.line([pt(r1, a), pt(r2, a)], fill=ink, width=max(1, int(w)))
+
+    nk, nfont, nsize, nr, stretch = sp["num"]
+    if nk != "none":
+        f = face_font(nfont, max(6, int(nsize * dr)))
+        labels = ROMAN if nk == "roman" else [str(n) for n in range(1, 13)]
+        for n in range(1, 13):
+            x, y = pt(nr * dr, math.radians(n * 30))
+            text = labels[n - 1]
+            if stretch == 1.0:
+                try:
+                    d.text((x, y), text, font=f, fill=ink, anchor="mm")
+                except Exception:
+                    d.text((x, y), text, font=f, fill=ink)
+            else:  # horizontally stretched (wide) numerals
+                bb = d.textbbox((0, 0), text, font=f)
+                tw, th = bb[2] - bb[0] + 4, bb[3] - bb[1] + 4
+                m = Image.new("L", (tw, th), 0)
+                ImageDraw.Draw(m).text((2 - bb[0], 2 - bb[1]), text, font=f, fill=255)
+                m = m.resize((int(tw * stretch), th), Image.LANCZOS)
+                im.paste(Image.new("RGBA", m.size, ink), (int(x - m.width / 2), int(y - m.height / 2)), m)
+    out = im.resize((D, D), Image.LANCZOS)
+    if len(_face_cache) > 24:
+        _face_cache.clear()
+    _face_cache[key] = out
+    return out
+
+
+def _hand_poly(style, L, w, tail):
+    if style == "stick":
+        return [(-tail, -w / 2), (L, -w / 2), (L, w / 2), (-tail, w / 2)]
+    if style == "tapered":
+        return [(-tail, -w * .5), (0, -w * .55), (L, -w * .12), (L, w * .12), (0, w * .55), (-tail, w * .5)]
+    if style == "spade":
+        return [(-tail, -w * .2), (L * .40, -w * .2), (L * .54, -w * .9), (L * .67, -w * .2), (L, -w * .05),
+                (L, w * .05), (L * .67, w * .2), (L * .54, w * .9), (L * .40, w * .2), (-tail, w * .2)]
+    return [(-tail, -w / 2), (L * .92, -w / 2), (L, -w * .28), (L, w * .28), (L * .92, w / 2), (-tail, w / 2)]
+
+
+def _place(pts, cx, cy, ang):
+    s, c = math.sin(ang), math.cos(ang)
+    return [(cx + x * s + y * c, cy - x * c + y * s) for x, y in pts]
+
+
+def compose_clock(static, fid, override, now, flash=False, show_sec=True):
+    """Static face + live hands + the small 'By Keerthi' brand text (always on top of the hands)"""
+    sp = face_spec(fid, override)
+    hs = sp["hands"]
+    D = static.width
+    S = 3 if D <= 320 else 2
+    N = D * S
+    c = N / 2
+    dr = (N / 2 - S) * (1 - sp["bw"])
+    layer = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    sec = now.second
+    minute = now.minute + sec / 60
+    hour = now.hour % 12 + minute / 60
+    col = "#ff4d4d" if flash else hs["col"]
+    hands = [(hour * 30, hs["hl"], hs["hw"], col), (minute * 6, hs["ml"], hs["mw"], col)]
+    off = max(1.0, D / 70) * S / 2
+    if sp["shadow"]:
+        for ang, L, w, _ in hands:
+            d.polygon(_place(_hand_poly(hs["style"], L * dr, w * dr, hs["tail"] * dr), c + off, c + off * 1.4, math.radians(ang)),
+                      fill=(0, 0, 0, 60))
+    for ang, L, w, color in hands:
+        a = math.radians(ang)
+        d.polygon(_place(_hand_poly(hs["style"], L * dr, w * dr, hs["tail"] * dr), c, c, a), fill=color)
+        if hs["style"] == "outline" and hs["stripe"]:
+            inner = [(x, y * .32) for x, y in _hand_poly("baton", L * dr * .90, w * dr, 0)]
+            d.polygon(_place([(x + L * dr * .10, y) for x, y in inner], c, c, a), fill=hs["stripe"])
+    if show_sec:
+        a = math.radians(sec * 6)
+        sw = hs["sw"] * dr
+        d.polygon(_place(_hand_poly("stick", hs["sl"] * dr, sw, hs["st"] * dr), c, c, a), fill=hs["sec"])
+        tx, ty = _place([(-hs["st"] * dr, 0)], c, c, a)[0]
+        d.ellipse([tx - sw * 1.8, ty - sw * 1.8, tx + sw * 1.8, ty + sw * 1.8], fill=hs["sec"])
+    hr = dr * .05
+    d.ellipse([c - hr, c - hr, c + hr, c + hr], fill=sp["hub"], outline=(0, 0, 0, 120), width=max(1, S // 2))
+    out = Image.alpha_composite(static, layer.resize((D, D), Image.LANCZOS))
+    if D >= 90:  # brand text: small, below the hub, drawn after the hands so it is never hidden
+        px = max(7, int(D * .058))
+        rgb = tuple(int(sp["ink"][i:i + 2], 16) for i in (1, 3, 5))
+        ImageDraw.Draw(out).text((D / 2, D / 2 + dr / S * .37), "By Keerthi", font=face_font("sans_bold", px),
+                                 fill=rgb + (225,), anchor="mm")
+    return out
 
 
 # ---------------------------------------------------------------- Small helpers
@@ -1791,6 +2403,9 @@ class ClockApp:
         self.v_mode = tk.StringVar(value=s["mode"])
         self.v_alpha = tk.IntVar(value=s["alpha"])
         self.v_color = tk.StringVar(value=s["color"])
+        self.v_face = tk.StringVar(value=s["face"])
+        self.v_dial = tk.StringVar(value=s["dial"])
+        self.face_item = self.face_static = self.face_photo = None
 
         st = ttk.Style()
         st.theme_use("clam")
@@ -1883,6 +2498,7 @@ class ClockApp:
         c.delete("static")
         c.delete("hands")
         self.acx = None
+        self.face_item = None
         self.dig_text = None
         self.dig_shadows = []
         col = TEXT_COLORS[s["color"]]
@@ -1902,6 +2518,10 @@ class ClockApp:
         cx = cy = D / 2
         R = D / 2 - 2
         self.acx, self.acy, self.aR = cx, cy, R
+        if self.use_face_image():  # photo-style face (anti-aliased image)
+            self.face_static = render_face(s["face"], D, s["dial"])
+            self.face_item = c.create_image(0, 0, anchor="nw", tags="static")
+            return
         ring = max(1, round(D / 70))
         if s["bg"]:
             c.create_oval(cx - R, cy - R, cx + R, cy + R, fill=FACE, outline=RING, width=ring, tags="static")
@@ -1942,8 +2562,20 @@ class ClockApp:
             self.dig_shadows.append(c.create_text(cx + dx, cy + dy, text="", fill=OUTLINE, font=self.font, tags="static"))
         self.dig_text = c.create_text(cx, cy, text="", fill=col, font=self.font, tags="static")
 
+    def use_face_image(self):
+        return HAVE_FACES and self.settings["face"] in FACE_BY_ID
+
+    def paint_face(self, now):
+        s = self.settings
+        img = compose_clock(self.face_static, s["face"], s["dial"], now, bool(self.phase), bool(s["seconds"]))
+        self.face_photo = ImageTk.PhotoImage(img)
+        self.canvas.itemconfig(self.face_item, image=self.face_photo)
+
     def draw_hands(self, now):
         c, s = self.canvas, self.settings
+        if self.face_item is not None:
+            self.paint_face(now)
+            return
         c.delete("hands")
         cx, cy, R = self.acx, self.acy, self.aR
         minute = now.minute + now.second / 60
@@ -2194,6 +2826,15 @@ class ClockApp:
         for val, key in (("analog", "v_analog"), ("digital", "v_digital"), ("both", "v_both")):
             sm.add_radiobutton(label=T(key), variable=self.v_mode, value=val, command=self.apply_mode)
         m.add_cascade(label="🕒 " + T("m_view"), menu=sm)
+        if HAVE_FACES:
+            fm = tk.Menu(m, tearoff=0, font=f)
+            for fid, name in FACE_MENU:
+                fm.add_radiobutton(label=name or T("f_transparent"), variable=self.v_face, value=fid, command=self.apply_face)
+            m.add_cascade(label="🕰 " + T("m_face"), menu=fm)
+            dm = tk.Menu(m, tearoff=0, font=f)
+            for did in DIALS:
+                dm.add_radiobutton(label=T(DIAL_KEYS[did]), variable=self.v_dial, value=did, command=self.apply_face)
+            m.add_cascade(label="🎨 " + T("m_dial"), menu=dm)
         m.add_checkbutton(label="🔲 " + T("m_bg"), variable=self.v_bg, command=self.apply_bg)
         sz = tk.Menu(m, tearoff=0, font=f)
         for key, d in SIZE_PRESETS:
@@ -2222,6 +2863,12 @@ class ClockApp:
     def apply_mode(self):
         self.settings["mode"] = self.v_mode.get()
         self.apply_size()
+        self.relayout()
+        self.save()
+
+    def apply_face(self):
+        self.settings["face"] = self.v_face.get()
+        self.settings["dial"] = self.v_dial.get()
         self.relayout()
         self.save()
 
