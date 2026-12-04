@@ -1,0 +1,39 @@
+END USER LICENSE AGREEMENT (EULA)
+=================================
+Version: 1.0.0   |   Last Updated: December 2026
+Developer: Keerthi Dissanayake (keerthi1343@yahoo.com)
+
+IMPORTANT - PLEASE READ CAREFULLY BEFORE INSTALLING OR USING THIS SOFTWARE.
+By clicking "Accept" (or "I Agree") or installing, copying, or using this software application ("Software"), you agree to be bound by the terms of this End User License Agreement. If you do not agree to these terms, click "Reject" (or "Decline") and do not install or use the Software.
+
+1. LICENSE GRANT
+Subject to your compliance with this Agreement, Keerthi Dissanayake ("Developer") grants you a limited, non-exclusive, non-transferable, revocable license to install and use the Software on your personal or business device in accordance with the license tier provided to you.
+
+2. RESTRICTIONS
+You shall NOT:
+- Copy, distribute, sublicense, rent, lease, or resell the Software to any third party without prior written permission from the Developer.
+- Reverse engineer, decompile, disassemble, or attempt to extract the source code of the Software, except where expressly permitted by applicable law.
+- Remove, alter, or obscure any copyright, trademark, or proprietary notices on or within the Software.
+- Bypass or tamper with any licensing, activation, or security mechanisms of the Software.
+
+3. INTELLECTUAL PROPERTY
+The Software, including its design, code, interface, audio alerts, and documentation, is the intellectual property of Keerthi Dissanayake and is protected by applicable copyright laws and international treaties. No ownership rights are transferred to you under this Agreement.
+
+4. TRADING & INFORMATIONAL DISCLAIMER
+This Software is provided strictly as a time-tracking, session/killzone awareness, and candle-interval utility. It does not provide financial, investment, or trading advice, nor does it guarantee trading profits or prevent losses. Trading financial markets involves substantial risk, and you are solely responsible for your trading decisions and actions.
+
+5. NO WARRANTY
+The Software is provided "AS IS" and "AS AVAILABLE," without warranty of any kind, whether express or implied, including implied warranties of merchantability, fitness for a particular purpose, or non-infringement. The Developer does not warrant that the Software will operate uninterrupted or error-free across all systems or market conditions.
+
+6. LIMITATION OF LIABILITY
+To the maximum extent permitted by applicable law, Keerthi Dissanayake shall not be liable for any indirect, incidental, special, consequential, or punitive damages-including loss of profits, trading losses, loss of data, or business interruption-arising out of or related to the use or inability to use the Software.
+
+7. TERMINATION
+This license remains effective until terminated. Your rights under this Agreement will terminate automatically without notice if you fail to comply with any of its terms. Upon termination, you must cease all use of the Software and delete all copies in your possession.
+
+8. CONTACT
+For support, licensing inquiries, or questions regarding this Agreement, contact:
+Keerthi Dissanayake
+Email: keerthi1343@yahoo.com
+
+By clicking "Accept", you acknowledge that you have read, understood, and agree to be bound by this End User License Agreement.

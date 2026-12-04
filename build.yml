@@ -1,0 +1,33 @@
+name: Build Windows installer
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install pyinstaller pystray pillow tzdata
+
+      - name: Build exe
+        run: pyinstaller --onefile --noconsole --name "Forex Clock By Keerthi" --icon icon.ico --collect-all tzdata --hidden-import pystray._win32 clock.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForexClockByKeerthi-Installer
+          path: output/*.exe
