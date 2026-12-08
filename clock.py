@@ -6,10 +6,13 @@ Analog / Digital clock, alarms (A/B/C groups + repeating interval), Forex sessio
 with live countdown, country based time zone (automatic DST), system tray, start with Windows,
 multi-language UI, About and EULA windows.
 """
+import base64
+import io
 import json
 import math
 import os
 import queue
+import random
 import socket
 import struct
 import sys
@@ -39,14 +42,12 @@ try:
     from PIL import Image, ImageDraw, ImageFont
 except Exception:
     Image = ImageDraw = ImageFont = None
-try:
-    from PIL import ImageTk
-except Exception:
-    ImageTk = None
+TRAY_ERR = ""
 try:
     import pystray
-except Exception:
+except Exception as _e:
     pystray = None
+    TRAY_ERR = repr(_e)
 
 # ---------------------------------------------------------------- App info and paths
 APP_NAME = "Forex Clock By Keerthi"
@@ -66,6 +67,22 @@ def _data_dir():
 
 
 DATA_DIR = _data_dir()  # settings are kept here (Program Files is read-only for normal users)
+LOG_FILE = os.path.join(DATA_DIR, "app.log")
+STATUS = {"tray": "not started"}
+
+
+def log(msg):
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(msg) + "\n")
+    except Exception:
+        pass
+
+
+def resource_path(name):
+    return os.path.join(getattr(sys, "_MEIPASS", BASE), name)
+
+
 SETTINGS_FILE = os.path.join(DATA_DIR, "clock_settings.json")
 TEMP_WAV = os.path.join(tempfile.gettempdir(), "forex_clock_alarm.wav")
 RATE = 22050
@@ -1353,14 +1370,16 @@ def face_font(kind, px):
     return _fc[key]
 
 
-def _h(style, col, sec, hw=.055, mw=.04, hl=.50, ml=.78, tail=.12, sl=.84, sw=.012, st=.20, stripe=None):
-    return {"style": style, "col": col, "sec": sec, "hw": hw, "mw": mw, "hl": hl, "ml": ml, "tail": tail,
-            "sl": sl, "sw": sw, "st": st, "stripe": stripe}
+def _h(style, col, sec, hw=.055, mw=.04, hl=.50, ml=.78, tail=.12, sl=.84, sw=.012, st=.20, stripe=None,
+       hcol=None, mcol=None, nosec=False, hubr=.05):
+    return {"style": style, "col": col, "sec": sec, "hw": hw, "mw": mw, "hl": hl, "ml": ml, "tail": tail, "sl": sl,
+            "sw": sw, "st": st, "stripe": stripe, "hcol": hcol, "mcol": mcol, "nosec": nosec, "hubr": hubr}
 
 
 def _face(i, name, bezel, bw, dial, ink, num, ticks, hands, **kw):
     d = {"id": i, "name": name, "bezel": bezel, "bw": bw, "dial": dial, "ink": ink, "num": num, "ticks": ticks,
-         "hands": hands, "ring": 0, "shadow": True, "hub": "#2a2a2a"}
+         "hands": hands, "ring": 0, "shadow": True, "hub": "#2a2a2a", "sc": 1.0, "quads": None, "tickcol": None,
+         "tickcol2": None, "numcol": None, "outer": None, "deco": (), "flat": False, "brand": None, "bpos": .37}
     d.update(kw)
     return d
 
@@ -1390,7 +1409,49 @@ FACES = [
     _face("blue", "Blue Quartz", ("#3a74f5", "#0a2a95"), .10, ("#e9e9e9", "#ffffff"), "#0b0b0b",
           ("arabic", "serif", .23, .715, 1.0), "min", _h("outline", "#0b0b0b", "#0b0b0b", hw=.060, mw=.045, stripe="#ffffff"), hub="#0b0b0b"),
     _face("vintage", "Vintage Wood", ("#9d5e2c", "#3d1e0c"), .16, ("#e6cf9d", "#f2deb2"), "#17100a",
-          ("roman", "serif_bold", .20, .70, 1.0), "rail", _h("spade", "#17100a", "#17100a", hw=.075, mw=.060, tail=.12, sw=.010), hub="#2a1a0c", ring=.48),
+          ("roman", "serif_bold", .20, .70, 1.0), "rail", _h("spade", "#17100a", "#17100a", hw=.075, mw=.060, tail=.12, sw=.010), hub="#2a1a0c", ring=.48, bpos=.26),
+    # ---- second photo set
+    _face("rose", "Rose Serif", ("#262626", "#000000"), .10, ("#f5d6d6", "#fbe4e4"), "#111111",
+          ("arabic", "serif", .25, .72, 1.0), "bar", _h("tapered", "#0d0d0d", "#e01b1b", hw=.075, mw=.062, ml=.76, tail=.13, sl=.86, st=.22), hub="#111111"),
+    _face("glass", "Glass White", ("#767676", "#1c1c1c"), .075, ("#e6e6e6", "#ffffff"), "#363636",
+          ("arabic", "sans_bold", .20, .70, 1.0), "bar", _h("tapered", "#161616", "#d8171e", hw=.065, mw=.05, ml=.80, sl=.88, st=.18), hub="#222222"),
+    _face("arrows", "Minimal Arrows", ("#c4c4c4", "#9d9d9d"), .035, ("#f5f5f5", "#ffffff"), "#0b0b0b",
+          ("quarters", "sans_bold", .21, .80, 1.0), "bar12", _h("arrow", "#ee82c6", "#ee82c6", hw=.13, mw=.13, hl=.50, ml=.66, tail=.0, nosec=True, hubr=.07,
+                                                                 hcol="#ff8f7f", mcol="#ee82c6"), hub="#0b0b0b", flat=True),
+    _face("class", "Classroom Red", ("#ff1f1f", "#e30000"), .055, ("#ffffff", "#ffffff"), "#111111",
+          ("arabic", "sans", .15, .70, 1.0), "track", _h("cap", "#66ff00", "#1218ff", hw=.06, mw=.055, hl=.52, ml=.78, tail=.0, sw=.012, st=.0, hubr=.035,
+                                                           hcol="#ffa51f", mcol="#66ff00"), hub="#66ff00", flat=True, shadow=False),
+    _face("teach", "Teaching Yellow", ("#ffd400", "#ffd400"), .0, ("#ffd400", "#ffd400"), "#0a1a8c",
+          ("arabic", "sans_bold", .205, .635, 1.0), "dots", _h("teardrop", "#0a1a8c", "#0a1a8c", hw=.15, mw=.12, hl=.46, ml=.78, tail=.0, nosec=True, hubr=.13,
+                                                              hcol="#d32f2f", mcol="#0a1a8c"), hub="#d32f2f", flat=True, shadow=False,
+          numcol="#d32f2f", outer=("sans", .078, .80, "#0a1a8c"), brand="#0a1a8c"),
+    _face("pinkbow", "Pink Roman Bow", ("#f6cd7c", "#b9791f"), .12, ("#f7b9c3", "#fbcbd3"), "#5e1233",
+          ("roman", "serif_bold", .17, .72, 1.0), "none", _h("spade", "#5a1230", "#5a1230", hw=.07, mw=.055, nosec=True, hubr=.045), hub="#5a1230",
+          sc=.80, deco=("ribbons", "stars", "pearls", "bow"), ring=0, bpos=.26),
+    _face("peach", "Peach Flat", ("#f08a6a", "#dd5a4c"), .09, ("#f9cfa6", "#f9cfa6"), "#9a2a32",
+          ("quarters", "sans_bold", .17, .76, 1.0), "long", _h("tapered", "#a02a30", "#f2a735", hw=.06, mw=.045, hcol="#f0a330", mcol="#a02a30", hl=.46, ml=.72),
+          hub="#f0a330", flat=True, shadow=False, sc=.86, quads=[(90, 270, "#f7c79c"), (270, 90, "#fde4c1")], deco=("sparkles", "stars")),
+    _face("luxe", "Gold Luxe", ("#fbe08a", "#b07612"), .11, ("#f3e3c0", "#fbf1d8"), "#8f5d14",
+          ("roman", "serif_bold", .17, .74, 1.0), "rail", _h("spade", "#c88a1c", "#d49a22", hw=.07, mw=.055, sw=.010, st=.10), hub="#c88a1c", sc=.90,
+          deco=("ornaments",), bpos=.26),
+    _face("quads", "Watercolor Quads", ("#17566b", "#17566b"), .03, ("#3aa0c8", "#3aa0c8"), "#ffffff",
+          ("none", "sans", 0, 0, 1.0), "ovals", _h("tapered", "#0e2a43", "#ff4b2a", hw=.06, mw=.05, sw=.014, st=.18), hub="#f08a2a", flat=True, shadow=False,
+          sc=.92, quads=[(180, 270, "#ffa53a"), (270, 360, "#fb6a5c"), (0, 180, "#3aa0c8")]),
+    _face("pastel", "Pastel Bow", ("#a4c8de", "#6c9fbf"), .06, ("#eef3fb", "#ffffff"), "#6fa3c7",
+          ("none", "sans", 0, 0, 1.0), "blocks12", _h("tapered", "#6fa3c7", "#7aa9c9", hw=.065, mw=.05, sw=.010, st=.22), hub="#e0b95a", sc=.84,
+          tickcol="#f6b9cb", tickcol2="#e0b95a", deco=("sparkles", "bow")),
+    _face("xmas", "Christmas Watercolor", ("#4d8fa6", "#3a7690"), .13, ("#f7eed7", "#fffaf0"), "#22305a",
+          ("roman", "serif_bold", .17, .70, 1.0), "dots", _h("spade", "#223263", "#d94a4a", hw=.07, mw=.055, sw=.010), hub="#d9a43a", sc=.80,
+          tickcol="#d94a4a", deco=("confetti", "baubles", "bow"), bpos=.26),
+    _face("berry", "Berry Pink", ("#a8324a", "#b03a50"), .12, ("#f7c5c8", "#f9d2d4"), "#1d2a24",
+          ("none", "sans", 0, 0, 1.0), "bar12", _h("baton", "#1d2a24", "#c9a227", hw=.055, mw=.04, sw=.010, st=.14), hub="#1d2a24", flat=True, sc=.86,
+          deco=("confetti", "stars")),
+    _face("clay", "Clay Blue", ("#8fb8e8", "#6f9fd8"), .20, ("#f08a62", "#f08a62"), "#f2c14e",
+          ("none", "sans", 0, 0, 1.0), "dots12", _h("tapered", "#245c63", "#245c63", hw=.14, mw=.10, hl=.40, ml=.58, tail=.08, sw=.018, st=.0, hubr=.09),
+          hub="#f2c14e", flat=True, sc=.86, tickcol="#f2c14e", tickcol2="#8fb8e8", deco=("confetti", "stars")),
+    _face("oops", "Surprised Clock", ("#e9406a", "#c91f4e"), .13, ("#f9cc40", "#f9cc40"), "#1a1a1a",
+          ("none", "sans", 0, 0, 1.0), "min", _h("baton", "#1a1a1a", "#1a1a1a", hw=.045, mw=.035, nosec=True, hubr=.05), hub="#1a1a1a", flat=True, sc=.74,
+          deco=("drips", "face")),
 ]
 FACE_BY_ID = {f["id"]: f for f in FACES}
 FACE_IDS = set(FACE_BY_ID) | {"transparent"}
@@ -1399,7 +1460,7 @@ DIAL_COLORS = {"black": (("#141414", "#1f1f1f"), "#f2f2f2"), "white": (("#ececec
                "cream": (("#e9dcb0", "#f7eed0"), "#1c1710")}
 DIALS = ("auto", "black", "white", "cream")
 DIAL_KEYS = {"auto": "d_auto", "black": "c_black", "white": "c_white", "cream": "c_cream"}
-HAVE_FACES = Image is not None and ImageDraw is not None and ImageFont is not None and ImageTk is not None
+HAVE_FACES = Image is not None and ImageDraw is not None and ImageFont is not None
 _face_cache = {}
 
 
@@ -1408,14 +1469,118 @@ def face_spec(fid, override="auto"):
     sp["hands"] = dict(sp["hands"])
     if override in DIAL_COLORS:
         dial, ink = DIAL_COLORS[override]
-        sp["dial"], sp["ink"], sp["hub"] = dial, ink, ink
-        sp["shadow"] = override != "black"
-        sp["hands"].update(col=ink, sec="#e0332f", stripe=dial[1] if sp["hands"]["style"] == "outline" else None)
+        sp.update(dial=dial, ink=ink, hub=ink, shadow=override != "black", quads=None, tickcol=None, tickcol2=None,
+                  numcol=None, brand=None)
+        sp["hands"].update(col=ink, hcol=None, mcol=None, sec="#e0332f",
+                           stripe=dial[1] if sp["hands"]["style"] == "outline" else None)
+        if sp["outer"]:
+            sp["outer"] = sp["outer"][:3] + (ink,)
     return sp
 
 
+# ---- decorations (drawn around / on the clock)
+def _outline(d, pts, fill, line, w):
+    d.polygon(pts, fill=fill)
+    d.line(list(pts) + [pts[0]], fill=line, width=max(1, int(w)), joint="curve")
+
+
+def _star(d, x, y, r, col, rot=0):
+    pts = []
+    for i in range(10):
+        a = math.radians(rot + i * 36 - 90)
+        rr = r if i % 2 == 0 else r * .45
+        pts.append((x + rr * math.cos(a), y + rr * math.sin(a)))
+    d.polygon(pts, fill=col)
+
+
+def _sparkle(d, x, y, r, col, w):
+    for k in range(8):
+        a = math.radians(k * 45)
+        d.line([x + r * .3 * math.cos(a), y + r * .3 * math.sin(a), x + r * math.cos(a), y + r * math.sin(a)], fill=col, width=max(1, int(w)))
+
+
+def _bow(d, x, y, w, col, dark):
+    lw = w * .03
+    _outline(d, [(x, y), (x - w, y - w * .55), (x - w * 1.05, y + w * .25)], col, dark, lw)
+    _outline(d, [(x, y), (x + w, y - w * .55), (x + w * 1.05, y + w * .25)], col, dark, lw)
+    _outline(d, [(x - w * .1, y), (x - w * .55, y + w * .9), (x - w * .28, y + w * .82), (x, y + w * .2)], col, dark, lw)
+    _outline(d, [(x + w * .1, y), (x + w * .55, y + w * .9), (x + w * .28, y + w * .82), (x, y + w * .2)], col, dark, lw)
+    d.ellipse([x - w * .2, y - w * .2, x + w * .2, y + w * .2], fill=col, outline=dark)
+
+
+def _deco_back(d, deco, cx, cy, Rt, R, S, rng):
+    if "confetti" in deco:
+        cols = ["#e8624f", "#f2c14e", "#5aa6d6", "#8fd0b0", "#f08a62", "#e9406a"]
+        for i in range(26):
+            a = rng.uniform(0, 2 * math.pi)
+            rr = rng.uniform(R * 1.12, Rt * .97)
+            x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
+            w, h, rot = Rt * rng.uniform(.03, .05), Rt * rng.uniform(.012, .02), rng.uniform(0, math.pi)
+            pts = [(x + px * math.cos(rot) - py * math.sin(rot), y + px * math.sin(rot) + py * math.cos(rot))
+                   for px, py in ((-w, -h), (w, -h), (w, h), (-w, h))]
+            d.polygon(pts, fill=cols[i % len(cols)])
+    if "stars" in deco:
+        for ang, rr, sz in ((300, 1.12, .07), (62, 1.14, .06), (232, 1.13, .06), (126, 1.15, .07), (350, 1.10, .045), (190, 1.12, .045)):
+            a = math.radians(ang)
+            _star(d, cx + R * rr * math.sin(a), cy - R * rr * math.cos(a), Rt * sz, "#f3b73c", rot=ang / 3)
+    if "sparkles" in deco:
+        for ang, rr, sz, col in ((318, 1.16, .075, "#f5c76a"), (45, 1.17, .06, "#f0a35a"), (150, 1.15, .07, "#f3c46c"), (232, 1.15, .05, "#e98b5a")):
+            a = math.radians(ang)
+            _sparkle(d, cx + R * rr * math.sin(a), cy - R * rr * math.cos(a), Rt * sz, col, Rt * .006)
+    if "drips" in deco:
+        for dx, ln in ((-.62, .20), (-.38, .34), (-.14, .22), (.12, .50), (.38, .26), (.60, .16)):
+            x = cx + R * dx
+            w = R * .085
+            y0, y1 = cy + R * .80, min(cy + R * (1.0 + ln), Rt * 2 * .5 + cy - S)
+            d.rounded_rectangle([x - w / 2, y0, x + w / 2, y1], radius=w / 2, fill="#ffa31a")
+    if "ribbons" in deco:
+        w = R * .16
+        for sgn in (-1, 1):
+            p0, p1, p2 = (.25, -1.10), (1.55, -.35), (.95, 1.05)
+            pts = []
+            for k in range(26):
+                u = k / 25
+                bx = (1 - u) ** 2 * p0[0] + 2 * u * (1 - u) * p1[0] + u * u * p2[0]
+                by = (1 - u) ** 2 * p0[1] + 2 * u * (1 - u) * p1[1] + u * u * p2[1]
+                pts.append((cx + sgn * R * bx, cy + R * by))
+            d.line(pts, fill="#ee8fa5", width=int(w), joint="curve")
+            d.line(pts, fill="#f7b3c3", width=int(w * .35), joint="curve")
+
+
+def _deco_front(d, deco, cx, cy, Rt, R, dr, bw, S, rng):
+    if "pearls" in deco:
+        rp = R - bw * .45
+        for k in range(13):
+            a = math.radians(108 + k * 12)
+            x, y = cx + rp * math.sin(a), cy - rp * math.cos(a)
+            r = R * (.04 + .02 * math.sin(math.pi * k / 12))
+            d.ellipse([x - r, y - r, x + r, y + r], fill="#f8f3e4", outline="#d8ccaa")
+    if "ornaments" in deco:
+        for ang in (0, 90, 180, 270):
+            a = math.radians(ang)
+            x, y = cx + (R - bw * .5) * math.sin(a), cy - (R - bw * .5) * math.cos(a)
+            rr = R * .07
+            d.ellipse([x - rr, y - rr * .6, x + rr, y + rr * .6], fill="#e7b03a", outline="#8f5d14")
+            d.ellipse([x - rr * .35, y - rr * .35, x + rr * .35, y + rr * .35], fill="#fbe08a", outline="#8f5d14")
+    if "baubles" in deco:
+        for ang, rr, col in ((315, 1.12, "#e8505a"), (45, 1.13, "#3d8aa8"), (150, 1.14, "#e8505a"), (215, 1.13, "#f0d060"), (255, 1.10, "#7aa9d6")):
+            a = math.radians(ang)
+            x, y = cx + R * rr * math.sin(a), cy - R * rr * math.cos(a)
+            d.line([cx + R * .97 * math.sin(a), cy - R * .97 * math.cos(a), x, y], fill="#4b6a78", width=max(1, int(R * .012)))
+            r = R * .075
+            d.ellipse([x - r, y - r, x + r, y + r], fill=col, outline="#ffffff")
+    if "bow" in deco:
+        _bow(d, cx, cy - R * 1.0, R * .30, "#ee8fa5", "#c45a76")
+    if "face" in deco:
+        for sx in (-1, 1):
+            ex, ey = cx + sx * dr * .34, cy - dr * .12
+            d.ellipse([ex - dr * .26, ey - dr * .34, ex + dr * .26, ey + dr * .34], fill="#eaf5fb", outline="#1a1a1a", width=max(1, int(dr * .03)))
+            d.ellipse([ex - dr * .09 + sx * dr * .03, ey - dr * .14, ex + dr * .09 + sx * dr * .03, ey + dr * .16], fill="#1a1a1a")
+        d.ellipse([cx - dr * .08, cy + dr * .36, cx + dr * .08, cy + dr * .56], fill="#3a1a14", outline="#1a1a1a")
+
+
 def render_face(fid, D, override="auto"):
-    """Static part of the clock (bezel, dial, ticks, numerals) as a D x D RGBA image"""
+    """Static part of the clock (bezel, dial, ticks, numerals, decorations) as a D x D RGBA image"""
     key = (fid, D, override)
     if key in _face_cache:
         return _face_cache[key]
@@ -1423,41 +1588,62 @@ def render_face(fid, D, override="auto"):
     S = 3 if D <= 320 else 2
     N = D * S
     cx = cy = N / 2
-    R = N / 2 - S
+    Rt = N / 2 - S
+    R = Rt * sp["sc"]
     bw = sp["bw"] * R
     dr = R - bw
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    steps = max(2, int(bw))
-    for i in range(steps):  # bezel: outer -> inner colour
-        r = R - bw * i / steps
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["bezel"][0], sp["bezel"][1], i / (steps - 1)))
-    steps = max(8, min(int(dr), 140))
-    for i in range(steps):  # dial: soft vignette (edge -> centre)
-        r = dr * (1 - i / steps)
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["dial"][0], sp["dial"][1], i / (steps - 1)))
-    sh = Image.new("RGBA", (N, N), (0, 0, 0, 0))  # inner shadow near the bezel
-    sd = ImageDraw.Draw(sh)
-    k = max(3, int(dr * .06))
-    for i in range(k):
-        r = dr - i
-        sd.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(0, 0, 0, int(70 * (1 - i / k) ** 2)), width=2)
-    im = Image.alpha_composite(im, sh)
-    d = ImageDraw.Draw(im)
+    rng = random.Random(11)
+    _deco_back(d, sp["deco"], cx, cy, Rt, R, S, rng)
+    if bw > 0:
+        steps = max(2, int(bw))
+        for i in range(steps):  # bezel: outer -> inner colour
+            r = R - bw * i / steps
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["bezel"][0], sp["bezel"][1], i / (steps - 1)))
+    if sp["flat"]:
+        d.ellipse([cx - dr, cy - dr, cx + dr, cy + dr], fill=sp["dial"][0])
+    else:
+        steps = max(8, min(int(dr), 140))
+        for i in range(steps):  # dial: soft vignette (edge -> centre)
+            r = dr * (1 - i / steps)
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=lerp_color(sp["dial"][0], sp["dial"][1], i / (steps - 1)))
+    for a0, a1, col in (sp["quads"] or []):
+        d.pieslice([cx - dr, cy - dr, cx + dr, cy + dr], a0, a1, fill=col)
+    if not sp["flat"]:
+        sh = Image.new("RGBA", (N, N), (0, 0, 0, 0))  # inner shadow near the bezel
+        sd = ImageDraw.Draw(sh)
+        k = max(3, int(dr * .06))
+        for i in range(k):
+            r = dr - i
+            sd.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(0, 0, 0, int(70 * (1 - i / k) ** 2)), width=2)
+        im = Image.alpha_composite(im, sh)
+        d = ImageDraw.Draw(im)
     ink = sp["ink"]
+    tcol = sp["tickcol"] or ink
 
     def pt(r, a):
         return cx + r * math.sin(a), cy - r * math.cos(a)
 
+    def capsule(p1, p2, w, fill):
+        d.line([p1, p2], fill=fill, width=max(1, int(w)))
+        for p in (p1, p2):
+            d.ellipse([p[0] - w / 2, p[1] - w / 2, p[0] + w / 2, p[1] + w / 2], fill=fill)
+
+    nk = sp["num"][0]
     kind = sp["ticks"]
     if kind == "rail":
         for rr in (.935, .965):
             d.ellipse([cx - dr * rr, cy - dr * rr, cx + dr * rr, cy + dr * rr], outline=ink, width=max(1, int(dr * .006)))
+    if kind == "track":
+        d.ellipse([cx - dr * .985, cy - dr * .985, cx + dr * .985, cy + dr * .985], fill="#dcdcff")
+        d.ellipse([cx - dr * .865, cy - dr * .865, cx + dr * .865, cy + dr * .865], fill=sp["dial"][0])
     if sp["ring"]:
         rr = dr * sp["ring"]
         d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=ink, width=max(1, int(dr * .006)))
-    for i in range(60 if kind != "none" else 0):
+    for i in range(60):
         a, hr = math.radians(i * 6), i % 5 == 0
+        n12 = i // 5
         if kind == "min":
             r1, r2, w = dr * (.90 if hr else .935), dr * .975, dr * (.014 if hr else .007)
         elif kind == "bar":
@@ -1466,33 +1652,88 @@ def render_face(fid, D, override="auto"):
             r1, r2, w = dr * (.90 if hr else .935), dr * .965, dr * (.016 if hr else .007)
         elif kind == "block":
             r1, r2, w = (dr * .90, dr * .975, dr * .035) if hr else (dr * .94, dr * .975, dr * .016)
-        else:  # "hour"
+        elif kind == "hour":
             if not hr:
                 continue
             r1, r2, w = dr * .86, dr * .975, dr * .012
-        d.line([pt(r1, a), pt(r2, a)], fill=ink, width=max(1, int(w)))
+        elif kind == "track":
+            r1, r2, w = (dr * .875, dr * .975, dr * .035) if hr else (dr * .90, dr * .96, dr * .014)
+        elif kind == "long":
+            if hr and n12 % 3:
+                r1, r2, w = dr * .70, dr * .92, dr * .035
+            elif hr:
+                r1, r2, w = dr * .93, dr * .97, dr * .02
+            else:
+                r1, r2, w = dr * .91, dr * .95, dr * .01
+        elif kind == "ovals":
+            if not hr:
+                continue
+            capsule(pt(dr * .72, a), pt(dr * .90, a), dr * .045, "#ffffff")
+            continue
+        elif kind == "bar12":
+            if not hr or (nk == "quarters" and n12 % 3 == 0):
+                continue
+            r1, r2, w = dr * .85, dr * .95, dr * .045
+        elif kind == "dots":
+            x, y = pt(dr * (.90 if sp["outer"] else .93), a)
+            rr = dr * (.022 if hr else .015)
+            d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=tcol)
+            continue
+        elif kind == "dots12":
+            if not hr:
+                continue
+            x, y = pt(dr * .76, a)
+            rr = dr * .06
+            d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=tcol if n12 % 2 == 0 else (sp["tickcol2"] or tcol))
+            continue
+        elif kind == "blocks12":
+            if not hr:
+                x, y = pt(dr * .93, a)
+                rr = dr * .012
+                d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=sp["tickcol2"] or tcol)
+                continue
+            x, y = pt(dr * .76, a)
+            bw_, bh_ = dr * .15, dr * .10
+            rot = math.radians(i * 6)
+            pts = [(x + px * math.cos(rot) - py * math.sin(rot), y + px * math.sin(rot) + py * math.cos(rot))
+                   for px, py in ((-bw_, -bh_), (bw_, -bh_), (bw_, bh_), (-bw_, bh_))]
+            _outline(d, pts, tcol, "#eea4ba", dr * .008)
+            continue
+        else:  # "none"
+            break
+        d.line([pt(r1, a), pt(r2, a)], fill=tcol, width=max(1, int(w)))
 
     nk, nfont, nsize, nr, stretch = sp["num"]
+    ncol = sp["numcol"] or ink
     if nk != "none":
         f = face_font(nfont, max(6, int(nsize * dr)))
         labels = ROMAN if nk == "roman" else [str(n) for n in range(1, 13)]
         for n in range(1, 13):
+            if nk == "quarters" and n % 3:
+                continue
             x, y = pt(nr * dr, math.radians(n * 30))
             text = labels[n - 1]
             if stretch == 1.0:
                 try:
-                    d.text((x, y), text, font=f, fill=ink, anchor="mm")
+                    d.text((x, y), text, font=f, fill=ncol, anchor="mm")
                 except Exception:
-                    d.text((x, y), text, font=f, fill=ink)
+                    d.text((x, y), text, font=f, fill=ncol)
             else:  # horizontally stretched (wide) numerals
                 bb = d.textbbox((0, 0), text, font=f)
                 tw, th = bb[2] - bb[0] + 4, bb[3] - bb[1] + 4
                 m = Image.new("L", (tw, th), 0)
                 ImageDraw.Draw(m).text((2 - bb[0], 2 - bb[1]), text, font=f, fill=255)
                 m = m.resize((int(tw * stretch), th), Image.LANCZOS)
-                im.paste(Image.new("RGBA", m.size, ink), (int(x - m.width / 2), int(y - m.height / 2)), m)
+                im.paste(Image.new("RGBA", m.size, ncol), (int(x - m.width / 2), int(y - m.height / 2)), m)
+    if sp["outer"]:
+        ofont, osize, orad, ocol = sp["outer"]
+        f = face_font(ofont, max(6, int(osize * dr)))
+        for n in range(1, 13):
+            x, y = pt(orad * dr, math.radians(n * 30))
+            d.text((x, y), str(n * 5), font=f, fill=ocol, anchor="mm")
+    _deco_front(d, sp["deco"], cx, cy, Rt, R, dr, bw, S, rng)
     out = im.resize((D, D), Image.LANCZOS)
-    if len(_face_cache) > 24:
+    if len(_face_cache) > 30:
         _face_cache.clear()
     _face_cache[key] = out
     return out
@@ -1506,6 +1747,12 @@ def _hand_poly(style, L, w, tail):
     if style == "spade":
         return [(-tail, -w * .2), (L * .40, -w * .2), (L * .54, -w * .9), (L * .67, -w * .2), (L, -w * .05),
                 (L, w * .05), (L * .67, w * .2), (L * .54, w * .9), (L * .40, w * .2), (-tail, w * .2)]
+    if style == "arrow":
+        s = w * .09
+        return [(-tail, -s), (L * .78, -s), (L * .78, -w * .5), (L, 0), (L * .78, w * .5), (L * .78, s), (-tail, s)]
+    if style == "teardrop":
+        return [(-tail, -w * .1), (0, -w * .5), (L * .3, -w * .42), (L * .8, -w * .14), (L, 0), (L * .8, w * .14),
+                (L * .3, w * .42), (0, w * .5), (-tail, w * .1)]
     return [(-tail, -w / 2), (L * .92, -w / 2), (L, -w * .28), (L, w * .28), (L * .92, w / 2), (-tail, w / 2)]
 
 
@@ -1522,38 +1769,43 @@ def compose_clock(static, fid, override, now, flash=False, show_sec=True):
     S = 3 if D <= 320 else 2
     N = D * S
     c = N / 2
-    dr = (N / 2 - S) * (1 - sp["bw"])
+    dr = (N / 2 - S) * sp["sc"] * (1 - sp["bw"])
     layer = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     sec = now.second
     minute = now.minute + sec / 60
     hour = now.hour % 12 + minute / 60
-    col = "#ff4d4d" if flash else hs["col"]
-    hands = [(hour * 30, hs["hl"], hs["hw"], col), (minute * 6, hs["ml"], hs["mw"], col)]
+    hcol = "#ff4d4d" if flash else (hs["hcol"] or hs["col"])
+    mcol = "#ff4d4d" if flash else (hs["mcol"] or hs["col"])
+    hands = [(hour * 30, hs["hl"], hs["hw"], hcol), (minute * 6, hs["ml"], hs["mw"], mcol)]
     off = max(1.0, D / 70) * S / 2
     if sp["shadow"]:
         for ang, L, w, _ in hands:
-            d.polygon(_place(_hand_poly(hs["style"], L * dr, w * dr, hs["tail"] * dr), c + off, c + off * 1.4, math.radians(ang)),
-                      fill=(0, 0, 0, 60))
+            d.polygon(_place(_hand_poly(hs["style"], L * dr, w * dr, hs["tail"] * dr), c + off, c + off * 1.4, math.radians(ang)), fill=(0, 0, 0, 60))
     for ang, L, w, color in hands:
         a = math.radians(ang)
         d.polygon(_place(_hand_poly(hs["style"], L * dr, w * dr, hs["tail"] * dr), c, c, a), fill=color)
+        if hs["style"] == "cap":  # round-ended thick hands
+            for x, y in _place([(L * dr - w * dr * .0, 0), (0, 0)], c, c, a):
+                d.ellipse([x - w * dr / 2, y - w * dr / 2, x + w * dr / 2, y + w * dr / 2], fill=color)
         if hs["style"] == "outline" and hs["stripe"]:
             inner = [(x, y * .32) for x, y in _hand_poly("baton", L * dr * .90, w * dr, 0)]
             d.polygon(_place([(x + L * dr * .10, y) for x, y in inner], c, c, a), fill=hs["stripe"])
-    if show_sec:
+    if show_sec and not hs["nosec"]:
         a = math.radians(sec * 6)
         sw = hs["sw"] * dr
         d.polygon(_place(_hand_poly("stick", hs["sl"] * dr, sw, hs["st"] * dr), c, c, a), fill=hs["sec"])
-        tx, ty = _place([(-hs["st"] * dr, 0)], c, c, a)[0]
-        d.ellipse([tx - sw * 1.8, ty - sw * 1.8, tx + sw * 1.8, ty + sw * 1.8], fill=hs["sec"])
-    hr = dr * .05
+        if hs["st"] > 0:
+            tx, ty = _place([(-hs["st"] * dr, 0)], c, c, a)[0]
+            d.ellipse([tx - sw * 1.8, ty - sw * 1.8, tx + sw * 1.8, ty + sw * 1.8], fill=hs["sec"])
+    hr = dr * hs["hubr"]
     d.ellipse([c - hr, c - hr, c + hr, c + hr], fill=sp["hub"], outline=(0, 0, 0, 120), width=max(1, S // 2))
     out = Image.alpha_composite(static, layer.resize((D, D), Image.LANCZOS))
     if D >= 90:  # brand text: small, below the hub, drawn after the hands so it is never hidden
         px = max(7, int(D * .058))
-        rgb = tuple(int(sp["ink"][i:i + 2], 16) for i in (1, 3, 5))
-        ImageDraw.Draw(out).text((D / 2, D / 2 + dr / S * .37), "By Keerthi", font=face_font("sans_bold", px),
+        col = sp["brand"] or sp["ink"]
+        rgb = tuple(int(col[i:i + 2], 16) for i in (1, 3, 5))
+        ImageDraw.Draw(out).text((D / 2, D / 2 + dr / S * sp["bpos"]), "By Keerthi", font=face_font("sans_bold", px),
                                  fill=rgb + (225,), anchor="mm")
     return out
 
@@ -1628,6 +1880,21 @@ def make_icon(size=64):
         d.line([c, c, c + S * ln * math.cos(a), c + S * ln * math.sin(a)], fill=col, width=wd)
     d.ellipse([c - S * .035, c - S * .035, c + S * .035, c + S * .035], fill=SEC_COLOR)
     return im.resize((size, size), Image.LANCZOS)
+
+
+def load_app_icon(size=64):
+    """icon.ico (bundled) -> PIL image for the tray; falls back to a drawn clock"""
+    if Image is not None:
+        try:
+            ico = Image.open(resource_path("icon.ico"))
+            try:
+                ico.size = (size, size)
+            except Exception:
+                pass
+            return ico.convert("RGBA")
+        except Exception as e:
+            log(f"icon.ico could not be loaded: {e!r}")
+    return make_icon(size)
 
 
 def lerp_color(c1, c2, t):
@@ -2092,7 +2359,10 @@ class SettingsWindow(tk.Toplevel):
                                 ("countdown", "s_countdown", self.on_flag("countdown"))):
             self.vars[key] = tk.BooleanVar(value=startup_enabled() if key == "startup" else bool(s[key]))
             mkcheck(self, T(label), self.vars[key], cmd).pack(anchor="w", pady=3, **pad)
-        mkbutton(self, T("b_close"), self.destroy).pack(pady=18)
+        mklabel(self, f"Status  -  tray icon: {STATUS['tray']}   |   clock faces: {'ok' if HAVE_FACES else 'unavailable'}   |   "
+                      f"time zones: {'ok' if zinfo('Asia/Colombo') else 'PC fallback'}   |   v{VERSION}", 8, "#7f849c",
+                wraplength=500, justify="left").pack(anchor="w", padx=22, pady=(14, 0))
+        mkbutton(self, T("b_close"), self.destroy).pack(pady=14)
         self.refresh()
 
     def refresh(self):
@@ -2334,7 +2604,7 @@ class Tray:
             pystray.MenuItem(txt("m_about"), act("about")),
             pystray.MenuItem(txt("m_eula"), act("eula")),
             pystray.MenuItem(txt("m_close"), act("exit")))
-        self.icon = pystray.Icon("forex_clock_by_keerthi", make_icon(64), APP_NAME, menu)
+        self.icon = pystray.Icon("forex_clock_by_keerthi", load_app_icon(64), APP_NAME, menu)
         self.icon.run_detached()
 
     def refresh(self):
@@ -2375,6 +2645,10 @@ class ClockApp:
 
         s = self.settings
         root.title(APP_NAME)
+        try:
+            root.iconbitmap(default=resource_path("icon.ico"))
+        except Exception as e:
+            log(f"iconbitmap: {e!r}")
         root.overrideredirect(True)
         root.configure(bg=KEY)
         l, t, r, b = self.work_area()
@@ -2428,7 +2702,17 @@ class ClockApp:
         c.bind("<MouseWheel>", self.on_wheel)
 
         root.update_idletasks()
-        self.tray = Tray(self) if (pystray is not None and Image is not None) else None
+        self.tray = None
+        if pystray is not None and Image is not None:
+            try:
+                self.tray = Tray(self)
+                STATUS["tray"] = "active"
+            except Exception as e:
+                log(f"tray failed: {e!r}")
+                STATUS["tray"] = "failed: " + repr(e)
+        else:
+            STATUS["tray"] = "unavailable: " + (TRAY_ERR or "Pillow missing")
+            log("tray " + STATUS["tray"])
         self.last_key = self.minute_key(self.now())
         self.tick()
         root.protocol("WM_DELETE_WINDOW", self.quit_app)
@@ -2568,7 +2852,9 @@ class ClockApp:
     def paint_face(self, now):
         s = self.settings
         img = compose_clock(self.face_static, s["face"], s["dial"], now, bool(self.phase), bool(s["seconds"]))
-        self.face_photo = ImageTk.PhotoImage(img)
+        buf = io.BytesIO()
+        img.save(buf, "PNG", compress_level=1)
+        self.face_photo = tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode("ascii"))
         self.canvas.itemconfig(self.face_item, image=self.face_photo)
 
     def draw_hands(self, now):
@@ -2828,8 +3114,9 @@ class ClockApp:
         m.add_cascade(label="🕒 " + T("m_view"), menu=sm)
         if HAVE_FACES:
             fm = tk.Menu(m, tearoff=0, font=f)
-            for fid, name in FACE_MENU:
-                fm.add_radiobutton(label=name or T("f_transparent"), variable=self.v_face, value=fid, command=self.apply_face)
+            for n, (fid, name) in enumerate(FACE_MENU):
+                fm.add_radiobutton(label=name or T("f_transparent"), variable=self.v_face, value=fid,
+                                   command=self.apply_face, columnbreak=(n == 13))
             m.add_cascade(label="🕰 " + T("m_face"), menu=fm)
             dm = tk.Menu(m, tearoff=0, font=f)
             for did in DIALS:
@@ -3081,7 +3368,48 @@ class ClockApp:
         self.root.destroy()
 
 
+def selftest():
+    """Run by the build (clock.exe --selftest): checks that everything was bundled correctly"""
+    lines, ok = [], True
+
+    def chk(name, cond, detail=""):
+        nonlocal ok
+        lines.append(("OK    " if cond else "FAIL  ") + name + (f"   {detail}" if detail else ""))
+        ok = ok and bool(cond)
+
+    chk("Pillow", Image is not None)
+    chk("pystray import", pystray is not None, TRAY_ERR)
+    try:
+        __import__("pystray._win32")
+        chk("pystray Windows backend", True)
+    except Exception as e:
+        chk("pystray Windows backend", False, repr(e))
+    chk("time zone data (Asia/Colombo)", zinfo("Asia/Colombo") is not None)
+    chk("icon.ico bundled", os.path.exists(resource_path("icon.ico")))
+    try:
+        n = datetime(2026, 12, 3, 10, 9, 30)
+        for f in FACES:
+            compose_clock(render_face(f["id"], 120), f["id"], "auto", n)
+        render_face("classic", 120).save(io.BytesIO(), "PNG")
+        chk(f"{len(FACES)} clock faces render", True)
+    except Exception as e:
+        chk("clock faces render", False, repr(e))
+    try:
+        chk("tray icon image", load_app_icon(64) is not None)
+    except Exception as e:
+        chk("tray icon image", False, repr(e))
+    chk("languages", len(LANGS) >= 24, str(len(LANGS)))
+    try:
+        with open(os.path.join(tempfile.gettempdir(), "forex_clock_selftest.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+    return 0 if ok else 1
+
+
 def main():
+    if "--selftest" in sys.argv:
+        sys.exit(selftest())
     load_external_languages()
     root = tk.Tk()
     ClockApp(root)

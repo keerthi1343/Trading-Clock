@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Build Forex Clock
 
 on:
   push:
@@ -14,17 +14,37 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Python packages
-        run: pip install pyinstaller pystray pillow tzdata
+      - name: Install packages
+        run: pip install -r requirements.txt
 
       - name: Build exe
-        run: pyinstaller --onefile --noconsole --name "Forex Clock By Keerthi" --icon icon.ico --collect-all tzdata --hidden-import pystray._win32 --hidden-import PIL._tkinter_finder clock.py
+        run: |
+          pyinstaller --onefile --noconsole --name "Forex Clock By Keerthi" --icon icon.ico --add-data "icon.ico;." --collect-all tzdata --hidden-import pystray._win32 clock.py
+
+      - name: Self test (checks that tray, faces and time zones were bundled)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Forex Clock By Keerthi.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:TEMP\forex_clock_selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "Self test failed - see the lines above" }
+
+      - name: Upload portable exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForexClock-portable
+          path: dist/Forex Clock By Keerthi.exe
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
       - name: Build installer
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
